@@ -932,7 +932,9 @@ function renderAlerts() {
   const shown = base.filter(l => logF === 'all' || l.h === logF);
   const vb = l => { if (l.h === 'a') return ''; const v = logValid.get(lkey(l)); return v === true ? '<span class="badge bt">platí</span>' : v === false ? '<span class="badge vis">už neplatí</span>' : ''; };
   const empty = onlyValid ? (logValidAt ? 'Teď neplatí žádný signál. Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
-  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)}</time>${esc(l.text)} ${vb(l)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
+  const side = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
+  const sideTag = l => { const sd = side(l); if (!sd) return ''; if (sd === 'long') { const ex = sigId(l).endsWith('-exit'); return `<span class="sd sd-l">${l.cat === 'spot' ? (ex ? 'PRODAT' : 'KOUPIT') : (ex ? 'ZAVŘÍT LONG' : 'LONG')}</span>`; } return `<span class="sd sd-s">${sigId(l).endsWith('-exit') ? 'ZAVŘÍT SHORT' : 'SHORT'}</span>`; };
+  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${sideTag(l)}</time>${esc(l.text)} ${vb(l)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
 $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });
