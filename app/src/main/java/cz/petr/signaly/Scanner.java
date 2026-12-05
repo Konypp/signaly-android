@@ -95,7 +95,7 @@ public final class Scanner {
                                 if (seen.has(key)) continue;
                                 seen.put(key, now);
                                 if (first) continue;
-                                String text = sym + " " + tfName(tf) + ": " + a.title;
+                                String text = sym + " " + tfName(tf) + ": " + (cat.equals("spot") ? spotText(a.title) : a.title);
                                 JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", a.tested)
                                         .put("cat", cat).put("sym", sym).put("tf", tf);
                                 JSONArray nl = new JSONArray().put(e);
@@ -127,7 +127,7 @@ public final class Scanner {
                                 if (!seen.has(key)) {
                                     seen.put(key, now);
                                     if (!first) {
-                                        String text = sym + " 1h: LONG po sweepu 12h low (" + Signals.fmt(t.sweepLow) + ") a průrazu 1h struktury nad " + Signals.fmt(t.ref)
+                                        String text = sym + " 1h: " + (cat.equals("spot") ? "KOUPIT" : "LONG") + " po sweepu 12h low (" + Signals.fmt(t.sweepLow) + ") a průrazu 1h struktury nad " + Signals.fmt(t.ref)
                                                 + ". Vstup " + Signals.fmt(t.epx) + ", stop " + Signals.fmt(t.stop) + ", cíl " + Signals.fmt(t.target);
                                         JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", false)
                                                 .put("cat", cat).put("sym", sym).put("tf", "60");
@@ -195,7 +195,14 @@ public final class Scanner {
         }
     }
 
-    static String tfName(String tf) {
+    /** Spot: jen nákup a prodej, bez slov long/short. */
+    static String spotText(String t) {
+        return t.replace("KOUPIT / LONG", "KOUPIT").replace("PRODAT / zavřít long", "PRODAT")
+                .replace("LONG vstup na FVG za", "KOUPENO na FVG za").replace("FVG long uzavřen", "PRODAT: FVG obchod uzavřen")
+                .replace("limit buy", "limitní nákup");
+    }
+
+        static String tfName(String tf) {
         switch (tf) {
             case "D": return "1D";
             case "W": return "1T";

@@ -121,10 +121,10 @@ function renderPairs() {
       const nAl = S.alarms.filter(a => !a.done && a.cat === cat && a.sym === w.sym).length;
       const ch = t ? +t.price24hPcnt * 100 : null;
       const chips = s ? [
-        s.donL ? '<span class="chip up">trend long</span>' : '', s.donS ? '<span class="chip dn">trend short</span>' : '',
-        s.fvgL ? `<span class="chip ${s.fvgL === 'open' ? 'up' : 'wt'}">FVG long ${s.fvgL === 'open' ? 'v obchodu' : 'limit'}</span>` : '',
+        s.donL ? `<span class="chip up">${cat === 'spot' ? 'trend: držet' : 'trend long'}</span>` : '', s.donS ? '<span class="chip dn">trend short</span>' : '',
+        s.fvgL ? `<span class="chip ${s.fvgL === 'open' ? 'up' : 'wt'}">${cat === 'spot' ? (s.fvgL === 'open' ? 'FVG koupeno' : 'FVG limitní nákup') : 'FVG long ' + (s.fvgL === 'open' ? 'v obchodu' : 'limit')}</span>` : '',
         s.fvgS ? `<span class="chip ${s.fvgS === 'open' ? 'dn' : 'wt'}">FVG short ${s.fvgS === 'open' ? 'v obchodu' : 'limit'}</span>` : '',
-        s.sb ? `<span class="chip ${s.sb === 'open' ? 'up' : 'wt'}">${s.sb === 'open' ? 'SB v obchodu' : 'sweep 12h, čeká BOS'}</span>` : '',
+        s.sb ? `<span class="chip ${s.sb === 'open' ? 'up' : 'wt'}">${s.sb === 'open' ? (cat === 'spot' ? 'SB koupeno' : 'SB v obchodu') : 'sweep 12h, čeká BOS'}</span>` : '',
         !s.donL && !s.donS && !s.fvgL && !s.fvgS && !s.sb ? '<span class="chip">bez signálu</span>' : '',
       ].join('') : '';
       return `<div class="row" data-k="${esc(key(w))}"><b>${esc(w.sym)}</b>
@@ -307,11 +307,11 @@ function setData(a) {
       const inPos = side === 'long' ? a.don.long : a.don.short;
       if (e && (inPos || fresh(e.i))) {
         const Lg = side === 'long', en = e.kind === 'entry';
-        m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: `Donchian ${en ? (Lg ? 'long' : 'short') : 'výstup'}` });
+        m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: `Donchian ${en ? (Lg ? (S.sel.cat === 'spot' ? 'koupit' : 'long') : 'short') : (S.sel.cat === 'spot' ? 'prodat' : 'výstup')}` });
       }
       const res = side === 'long' ? a.fvgLong : a.fvgShort, t = res.trades[res.trades.length - 1];
       if (t && (res.open === t || fresh(t.xi))) {
-        m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: 'FVG ' + side });
+        m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: S.sel.cat === 'spot' ? 'FVG koupit' : 'FVG ' + side });
         if (t.xi != null) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
       }
     }
@@ -321,7 +321,7 @@ function setData(a) {
     const t = sb.trades[sb.trades.length - 1], now = a.last.t, recentT = S.tf === '60' ? 48 * 3600 : 10 * 86400;
     if (S.tf === '720') { const sw = sb.active ? sb.active.sweep : sb.open ? sb.open.sweep : null; if (sw) m.push({ time: sw.t + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'sweep' }); }
     if (t && (sb.open === t || now - (t.xt || now) < recentT)) {
-      m.push({ time: (S.tf === '60' ? t.et : Math.floor(t.et / 43200) * 43200) + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'SB long' });
+      m.push({ time: (S.tf === '60' ? t.et : Math.floor(t.et / 43200) * 43200) + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: S.sel.cat === 'spot' ? 'SB koupit' : 'SB long' });
       if (t.xi != null && S.tf === '60') m.push({ time: t.xt + TZ, position: 'aboveBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
     }
   }
@@ -521,17 +521,21 @@ function sbCard(d) {
     <p class="small">Backtest BTC 1h 2017–2026 (Bitstamp, 0,1 % na stranu): 146 obchodů, úspěšnost 41 %, průměr −0,03 R, celým kapitálem −6 % ročně, max. propad −51 %. Ve 27 variantách nastavení (swing, okno, cíl) průměr od −0,20 do +0,13 R, tedy kolem nuly.</p>
     <p class="small">Na tomto páru za posledních ${days} dní: ${done.length} obchodů${done.length ? `, průměr ${num(R, 2)} R` : ''}.</p></div>`;
 }
+// Spot: jen nákup a prodej, žádné long/short, páka ani short setupy.
+const SPOT_WORDS = [['V pozici LONG', 'Koupeno'], ['V obchodu LONG', 'Koupeno'], ['Vstup LONG', 'Koupit'], ['Donchian 55/20 long', 'Donchian 55/20'],
+  ['FVG pullback long', 'FVG pullback'], ['Limit buy', 'Limitní nákup'], ['(long)', '(spot)'], ['(long, cíl 2R)', '(cíl 2R)']];
+function spotify(html) { if (S.sel.cat !== 'spot') return html; for (const [a, b] of SPOT_WORDS) html = html.split(a).join(b); return html; }
 function renderCards(a) {
   const i = a.k.length - 1, last = a.lastClosed.c;
   const se = a.struct.events[a.struct.events.length - 1];
   const ctxRow = (a.trendUp == null ? 'Málo dat pro EMA 200.' : `Cena je <b class="${a.trendUp ? 'up' : 'dn'}">${a.trendUp ? 'nad' : 'pod'}</b> EMA 200, RSI ${a.rsi[i] != null ? a.rsi[i].toFixed(0) : '–'}.`)
     + (se ? `<br>Struktura: poslední zlom <b class="${se.dir === 'up' ? 'up' : 'dn'}">${se.type} ${se.dir === 'up' ? 'nahoru' : 'dolů'}</b> ${dstr(a.k[se.i].t)} přes ${fmt(se.price)}.` : '');
-  $('cards').innerHTML = (S.tf !== 'D' ? `<p class="small" style="color:var(--warn)">Backtest byl na denních svíčkách. Na ${TF_NAME[S.tf]} bude víc obchodů a poplatky ukrojí víc.</p>` : '')
+  $('cards').innerHTML = spotify((S.tf !== 'D' ? `<p class="small" style="color:var(--warn)">Backtest byl na denních svíčkách. Na ${TF_NAME[S.tf]} bude víc obchodů a poplatky ukrojí víc.</p>` : '')
     + sbCard(a.sb) + donCard(a, 'long') + fvgCard(a, 'long')
     + (showShorts() ? donCard(a, 'short') + fvgCard(a, 'short') : '')
     + `<div class="card"><h3>Zóny a kontext <span class="badge vis">jen vizuální</span></h3><p>${ctxRow}</p>
     <p class="small">Supporty (zeleně) a rezistence (červeně) s počtem dotyků, zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky a nevyplněné FVG jsou orientační. Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
-    ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td class="${l.type === 'support' ? 'up' : 'dn'}">${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`;
+    ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td class="${l.type === 'support' ? 'up' : 'dn'}">${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`);
   const f = a.fvgLong.open || a.fvgLong.pending || (showShorts() && (a.fvgShort.open || a.fvgShort.pending));
   const lo20 = Math.min(...a.k.slice(-20).map(x => x.l)), hi55 = Math.max(...a.k.slice(-55).map(x => x.h));
   if (f) { $('cEntry').value = +(f.epx ?? f.entry).toPrecision(6); $('cStop').value = +f.stop.toPrecision(6); }
@@ -762,6 +766,7 @@ async function summarize() {
 // V Androidu hlídá signály aplikace na pozadí (Java). V prohlížeči jen otevřená stránka.
 const seen = store.get('seen', {});
 let blog = store.get('log', []);
+function spotAlert(t) { return t.replace('KOUPIT spot', 'KOUPIT').replace('PRODAT spot', 'PRODAT').replace('LONG vstup: limit na FVG vyplněn', 'KOUPENO: limitní nákup na FVG vyplněn').replace('FVG long uzavřen', 'PRODAT: FVG obchod uzavřen').replace('limit buy', 'limitní nákup'); }
 const browserNew = new Set();
 function flushBrowserSummary() {
   if (!browserNew.size) return;
@@ -775,7 +780,7 @@ function browserAlerts(w, tf, a) {
     const k0 = `${key(w)}|${tf}|${al.id}|${al.t}`;
     if (seen[k0]) continue;
     seen[k0] = Date.now(); store.set('seen', seen);
-    const text = `${w.sym} ${TF_NAME[tf]}: ${al.title}`;
+    const text = `${w.sym} ${TF_NAME[tf]}: ${w.cat === 'spot' ? spotAlert(al.title) : al.title}`;
     blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf }); blog = blog.slice(0, 100); store.set('log', blog);
     browserNew.add(w.sym);
   }
