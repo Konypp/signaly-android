@@ -843,6 +843,7 @@ if (N && N.checkUpdate) {
   $('bUpd').addEventListener('click', doUpdate);
   $('bUpdNow').addEventListener('click', doUpdate);
   $('updInfo').textContent = 'Verze ' + N.version();
+  $('verTag').textContent = 'v' + N.version();
   N.checkUpdate();
 } else { $('updInfo').textContent = 'Aktualizace se kontrolují jen v Android aplikaci.'; $('bUpd').style.display = 'none'; }
 
