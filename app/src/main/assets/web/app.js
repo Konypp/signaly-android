@@ -423,14 +423,14 @@ function drawZones() {
   if (S.layers.fvg) for (const f of A.fvgs) rect(f.start, f.top, f.bot, f.side === 'long' ? 'rgba(31,191,117,.16)' : 'rgba(240,71,90,.16)', null, f.side === 'long' ? 'FVG ↑' : 'FVG ↓');
   ctx.restore();
   // čáry alarmů (aktivní pro zobrazený pár + právě tažený/nový)
-  const lines = S.alarms.filter(a => !a.done && a.cat === S.sel.cat && a.sym === S.sel.sym && (!alEdit || alEdit.id !== a.id)).map(a => ({ price: a.price, hot: false }));
+  const lines = S.alarms.filter(a => !a.done && a.cat === S.sel.cat && a.sym === S.sel.sym && (!alEdit || alEdit.id !== a.id)).map(a => ({ price: a.price, hot: false, act: actOf(a) }));
   if (alEdit) lines.push({ price: alEdit.price, hot: true });
   ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left';
   for (const l of lines) {
     const y = Y(l.price); if (y == null || y < 0 || y > H) continue;
     ctx.strokeStyle = l.hot ? '#ffffff' : '#ffb400'; ctx.lineWidth = l.hot ? 1.5 : 1; ctx.setLineDash([6, 4]);
     ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(right, Math.round(y) + .5); ctx.stroke(); ctx.setLineDash([]);
-    const label = 'alarm ' + fmt(l.price), tw = ctx.measureText(label).width + 10;
+    const label = (l.act ? ACT[l.act].toLowerCase() + ' ' : 'alarm ') + fmt(l.price), tw = ctx.measureText(label).width + 10;
     ctx.fillStyle = l.hot ? '#ffffff' : '#ffb400'; ctx.fillRect(6, y - 9, tw, 18);
     ctx.fillStyle = '#0e1116'; ctx.fillText(label, 11, y + 4);
   }
@@ -483,6 +483,8 @@ function openSheet() {
   if (!alEdit) return;
   $('alShTitle').textContent = alEdit.id ? 'Upravit alarm' : 'Nový alarm';
   $('alShPrice').value = alEdit.price; $('alShNote').value = alEdit.note;
+  const old = alEdit.id && S.alarms.find(x => x.id === alEdit.id);
+  fillAct($('alShAct'), S.sel.cat, old ? actOf(old) : defAct(S.sel.cat, dirFor(alEdit.price)));
   $('alShDel').style.visibility = alEdit.id ? 'visible' : 'hidden';
   sheetDir(); $('alSheet').classList.add('show');
 }
@@ -496,7 +498,7 @@ $('alShSave').addEventListener('click', () => {
   const price = parseFloat(String($('alShPrice').value).replace(',', '.'));
   if (!(price > 0)) { showToast('Zadej cenu.'); return; }
   // nové id, aby aplikace na pozadí hlídala alarm znovu od teď
-  const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: S.sel.cat, sym: S.sel.sym, dir: dirFor(price), price, note: $('alShNote').value.trim().slice(0, 60), created: Date.now() };
+  const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: S.sel.cat, sym: S.sel.sym, dir: dirFor(price), price, act: $('alShAct').value, note: $('alShNote').value.trim().slice(0, 60), created: Date.now() };
   if (alEdit.id) S.alarms = S.alarms.filter(x => x.id !== alEdit.id);
   S.alarms.push(a); saveWatch(); closeSheet(); renderAlarmBox(); renderPairs();
   showToast(`Alarm: ${ALARM_DIR[a.dir].toLowerCase()} ${fmt(price)}`);
@@ -717,7 +719,21 @@ async function show() {
 // ---------------------------------------------------------------- vlastní alarmy na cenu
 // Alarm se spustí jednou, když cena dosáhne úrovně. Na pozadí ho hlídá Android (5min svíčky od nastavení).
 const ALARM_DIR = { above: 'Cena nad', below: 'Cena pod' };
-function alarmText(a) { return `${a.auto ? `<span class="sd ${a.side === 'short' ? 'sd-s' : 'sd-l'}">AUTO</span> ` : ''}${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}${a.auto && !a.done && a.expires ? ` <span class="mute small">(platí do ${dstr(a.expires / 1000, true)})</span>` : ''}`; }
+// typ obchodu u alarmu: spot = nákup / prodej, perpy = long / short
+const ACT = { buy: 'Nákup', sell: 'Prodej', long: 'Long', short: 'Short' };
+const actsFor = cat => cat === 'spot' ? ['buy', 'sell'] : ['long', 'short'];
+function actOf(a) {
+  if (a.act !== undefined) return a.act;
+  if (a.auto) return a.cat === 'spot' ? 'buy' : (a.side === 'short' ? 'short' : 'long');
+  return '';
+}
+function defAct(cat, dir) { const [up, dn] = actsFor(cat); return dir === 'below' ? up : dn; }
+function fillAct(sel, cat, val) {
+  sel.innerHTML = actsFor(cat).map(v => `<option value="${v}">${ACT[v]}</option>`).join('') + '<option value="">Bez typu</option>';
+  sel.value = val ?? actsFor(cat)[0];
+}
+const actTag = a => { const t = actOf(a); return t ? `<span class="sd ${t === 'buy' || t === 'long' ? 'sd-l' : 'sd-s'}">${ACT[t].toUpperCase()}</span> ` : ''; };
+function alarmText(a) { return `${actTag(a)}${a.auto ? '<span class="hzt">auto</span> ' : ''}${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}${a.auto && !a.done && a.expires ? ` <span class="mute small">(platí do ${dstr(a.expires / 1000, true)})</span>` : ''}`; }
 function alarmItem(a, withSym) {
   return `<div class="it al" data-al="${esc(a.id)}"><span>${withSym ? `<b>${esc(a.sym)}</b> ` : ''}${alarmText(a)}
     <time>${a.done ? 'spuštěno ' + dstr(a.done / 1000, true) : 'nastaveno ' + dstr(a.created / 1000, true)}</time></span>
@@ -725,6 +741,7 @@ function alarmItem(a, withSym) {
 }
 function renderAlarmBox() {
   if (!$('alarmBox')) return;
+  if ($('alAct').dataset.cat !== S.sel.cat) { fillAct($('alAct'), S.sel.cat); $('alAct').dataset.cat = S.sel.cat; }
   const mine = S.alarms.filter(a => a.cat === S.sel.cat && a.sym === S.sel.sym);
   $('alarmList').innerHTML = mine.length ? mine.map(a => alarmItem(a, false)).join('') : '<p class="small">Pro tento pár zatím žádný alarm.</p>';
   const last = A && A.key === key(S.sel) + S.tf ? A.last.c : null;
@@ -758,7 +775,7 @@ function checkAlarmsBrowser() {
     const p = +t.lastPrice;
     if (a.dir === 'above' ? p >= a.price : p <= a.price) {
       a.done = Date.now();
-      const text = `${a.sym}: ${ALARM_DIR[a.dir].toLowerCase()} ${fmt(a.price)} (teď ${fmt(p)})`;
+      const text = `${actOf(a) ? ACT[actOf(a)].toUpperCase() + " " : ""}${a.sym}: ${ALARM_DIR[a.dir].toLowerCase()} ${fmt(a.price)} (teď ${fmt(p)})`;
       blog.unshift({ at: Date.now(), text, tested: true, cat: a.cat, sym: a.sym, tf: S.tf }); store.set('log', blog);
       try { if (Notification.permission === 'granted') new Notification('Alarm ' + a.sym, { body: text }); } catch {}
     }
@@ -771,7 +788,7 @@ $('alAdd').addEventListener('click', () => {
   const last = A && A.key === key(S.sel) + S.tf ? A.last.c : null;
   let dir = $('alDir').value;
   if (dir === 'auto') dir = last && price < last ? 'below' : 'above';
-  S.alarms.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: S.sel.cat, sym: S.sel.sym, dir, price, note: $('alNote').value.trim().slice(0, 60), created: Date.now() });
+  S.alarms.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: S.sel.cat, sym: S.sel.sym, dir, price, act: $('alAct').value, note: $('alNote').value.trim().slice(0, 60), created: Date.now() });
   $('alNote').value = '';
   saveWatch(); renderAlarmBox(); showToast(`Alarm nastaven: ${ALARM_DIR[dir].toLowerCase()} ${fmt(price)}`);
 });

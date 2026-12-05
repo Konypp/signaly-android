@@ -114,7 +114,7 @@ public final class Scanner {
                                             .put("cat", cat).put("sym", sym).put("price", a.price).put("dir", L ? "below" : "above")
                                             .put("note", "Auto: vstup FVG " + (cat.equals("spot") ? "nákup" : (L ? "long" : "short")) + " " + tfName(tf))
                                             .put("created", now).put("expires", (a.t + (Signals.WAIT + 1) * tfSec) * 1000L).put("auto", true)
-                                            .put("side", L ? "long" : "short"));
+                                            .put("side", L ? "long" : "short").put("act", cat.equals("spot") ? (L ? "buy" : "sell") : (L ? "long" : "short")));
                                 }
                             }
                         } catch (Exception ex) {
@@ -188,14 +188,16 @@ public final class Scanner {
                         if (!hit) continue;
                         done.put(id, now);
                         String note = al.optString("note", "");
-                        String text = sym + ": cena " + (above ? "nad " : "pod ") + Signals.fmt(price) + " (teď " + Signals.fmt(k.get(k.size() - 1).c) + ")"
+                        String act = al.optString("act", al.optBoolean("auto") ? (cat.equals("spot") ? "buy" : al.optString("side", "long")) : "");
+                        String actName = act.equals("buy") ? "NÁKUP " : act.equals("sell") ? "PRODEJ " : act.equals("long") ? "LONG " : act.equals("short") ? "SHORT " : "";
+                        String text = actName + sym + ": cena " + (above ? "nad " : "pod ") + Signals.fmt(price) + " (teď " + Signals.fmt(k.get(k.size() - 1).c) + ")"
                                 + (note.isEmpty() ? "" : " · " + note);
                         JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", true)
                                 .put("cat", cat).put("sym", sym).put("tf", "D").put("h", "a");
                         JSONArray nl = new JSONArray().put(e);
                         for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                         log = nl;
-                        notify(ctx, CH_ALARM, ("alarm" + id).hashCode(), "Alarm " + sym, text, cat, sym, "D", false);
+                        notify(ctx, CH_ALARM, ("alarm" + id).hashCode(), "Alarm " + actName + sym, text, cat, sym, "D", false);
                     } catch (Exception ex) {
                         errors++;
                         lastError = ex.getMessage();
