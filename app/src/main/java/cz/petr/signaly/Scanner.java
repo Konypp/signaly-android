@@ -121,6 +121,7 @@ public final class Scanner {
         switch (tf) {
             case "D": return "1D";
             case "W": return "1T";
+            case "720": return "12h";
             case "240": return "4h";
             case "60": return "1h";
             default: return tf + "m";

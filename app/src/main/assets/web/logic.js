@@ -220,6 +220,35 @@
     return out.slice(-max);
   }
 
+  // Zlomy struktury: close prorazí poslední potvrzený swing high/low (pivot ±w svíček).
+  // Ve směru dosavadního trendu = BOS, proti němu = CHoCH (změna charakteru). Jen vizuální.
+  function structure(k, w = 5, max = 6) {
+    const { hs, ls } = pivots(k, w);
+    const ev = [];
+    let trend = null, hi = null, lo = null, hiIdx = 0, loIdx = 0;
+    for (let i = 0; i < k.length; i++) {
+      while (hiIdx < hs.length && hs[hiIdx].i + w <= i) { hi = { ...hs[hiIdx] }; hiIdx++; }
+      while (loIdx < ls.length && ls[loIdx].i + w <= i) { lo = { ...ls[loIdx] }; loIdx++; }
+      if (hi && !hi.broken && k[i].c > hi.p) {
+        ev.push({ i, from: hi.i, price: hi.p, dir: 'up', type: trend === 'down' ? 'CHoCH' : 'BOS' });
+        hi.broken = true; trend = 'up';
+      }
+      if (lo && !lo.broken && k[i].c < lo.p) {
+        ev.push({ i, from: lo.i, price: lo.p, dir: 'down', type: trend === 'up' ? 'CHoCH' : 'BOS' });
+        lo.broken = true; trend = 'down';
+      }
+    }
+    return { events: ev.slice(-max), trend };
+  }
+
+  // Jen nejbližší zóny k ceně: pod cenou býčí, nad cenou medvědí.
+  function nearest(zones, price, perSide) {
+    const mid = z => (z.top + z.bot) / 2;
+    const below = zones.filter(z => mid(z) < price).sort((a, b) => mid(b) - mid(a)).slice(0, perSide);
+    const above = zones.filter(z => mid(z) >= price).sort((a, b) => mid(a) - mid(b)).slice(0, perSide);
+    return [...below, ...above];
+  }
+
   // ------------------------------------------------------------ souhrn pro jeden pár
   // Signály se počítají jen z uzavřených svíček (poslední, rozpracovanou svíčku vynecháváme).
   function analyze(all) {
@@ -256,7 +285,8 @@
     return {
       k, all, don, fvgLong: fl, fvgShort: fs, ema200: e200, rsi: r,
       ema20: ema(closes, 20), ema50: ema(closes, 50),
-      sr: srLevels(k), fvgs: openFvgs(k), obs: orderBlocks(k),
+      sr: srLevels(k, 2), fvgs: nearest(openFvgs(k, 20), closes[lastI], 2), obs: nearest(orderBlocks(k, 20), closes[lastI], 1),
+      struct: structure(k),
       alerts, last: all[all.length - 1], lastClosed: k[lastI],
       trendUp: e200[lastI] !== null ? closes[lastI] > e200[lastI] : null,
     };
@@ -278,6 +308,6 @@
     return { qty, notional, risk, lev: notional / capital, stopPct: Math.abs(entry - stop) / entry * 100 };
   }
 
-  const api = { ema, rsi, atr, donchian, donchianSignals, fvgList, fvgTrades, pivots, srLevels, openFvgs, orderBlocks, analyze, fmt, positionSize, WAIT, RR, MAX_HOLD };
+  const api = { structure, nearest, ema, rsi, atr, donchian, donchianSignals, fvgList, fvgTrades, pivots, srLevels, openFvgs, orderBlocks, analyze, fmt, positionSize, WAIT, RR, MAX_HOLD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(typeof self !== 'undefined' ? self : this);

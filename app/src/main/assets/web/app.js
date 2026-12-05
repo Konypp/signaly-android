@@ -19,16 +19,16 @@ const S = {
   watch: store.get('watch', DEFAULT_WATCH),
   sel: store.get('sel2', { cat: 'linear', sym: 'BTCUSDT' }),
   tf: store.get('tf', 'D'),
-  layers: store.get('layers', { ema: true, don: true, sr: true, fvg: true, ob: true, rsi: true }),
+  layers: store.get('layers2', { sig: true, struct: true, sr: true, ema200: true }),
   scanTfs: store.get('scanTfs', ['D']),
   shorts: store.get('shorts', true),
   tickers: { spot: {}, linear: {}, inverse: {} },
   summary: store.get('summary', {}),
 };
 const CAT = { spot: 'Spot', linear: 'Perp USDT', inverse: 'Inverse (USD)' };
-const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['D', '1D'], ['W', '1T']];
+const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['720', '12h'], ['D', '1D'], ['W', '1T']];
 const TF_NAME = Object.fromEntries(TFS);
-const LAYERS = [['ema', 'EMA'], ['don', 'Donchian'], ['sr', 'S/R'], ['fvg', 'FVG'], ['ob', 'OB'], ['rsi', 'RSI']];
+const LAYERS = [['sig', 'Signály'], ['struct', 'Struktura'], ['sr', 'S/R'], ['ema200', 'EMA 200'], ['ema', 'EMA 20/50'], ['don', 'Donchian'], ['fvg', 'FVG'], ['ob', 'OB'], ['rsi', 'RSI']];
 const key = w => w.cat + '|' + w.sym;
 const BELL_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>';
 const BELL_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16zM10 20.5h4M4 4l16 16"/></svg>';
@@ -202,19 +202,19 @@ function setData(a) {
   candles.setData(k.map(x => ({ time: T(x), open: x.o, high: x.h, low: x.l, close: x.c })));
   vol.setData(k.map(x => ({ time: T(x), value: x.v, color: x.c >= x.o ? 'rgba(31,191,117,.25)' : 'rgba(240,71,90,.25)' })));
   const ser = (arr, on) => on ? arr.map((v, i) => v == null ? { time: T(a.k[i]) } : { time: T(a.k[i]), value: v }) : [];
-  sE20.setData(ser(a.ema20, S.layers.ema)); sE50.setData(ser(a.ema50, S.layers.ema)); sE200.setData(ser(a.ema200, S.layers.ema));
+  sE20.setData(ser(a.ema20, S.layers.ema)); sE50.setData(ser(a.ema50, S.layers.ema)); sE200.setData(ser(a.ema200, S.layers.ema200));
   sDhi.setData(ser(a.don.entryHi, S.layers.don)); sDlo.setData(ser(a.don.exitLo, S.layers.don));
   sRsi.setData(ser(a.rsi, true));
   $('rsiBox').classList.toggle('hide', !S.layers.rsi);
   const m = [];
-  for (const e of a.don.events) {
+  if (S.layers.sig) for (const e of a.don.events) {
     if (e.side === 'short' && !showShorts()) continue;
     const Lg = e.side === 'long', en = e.kind === 'entry';
     m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: (en ? 'D ' : 'D× ') + (Lg ? 'L' : 'S') });
   }
-  for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
+  if (S.layers.sig) for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
     if (side === 'short' && !showShorts()) continue;
-    for (const t of res.trades) {
+    for (const t of res.trades.slice(-6)) {
       m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: 'F' });
       if (t.xi != null) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: (t.ret * 100).toFixed(0) + '%' });
     }
@@ -223,13 +223,13 @@ function setData(a) {
   candles.setMarkers(m);
   priceLines.forEach(p => candles.removePriceLine(p)); priceLines = [];
   const pl = (price, color, title) => priceLines.push(candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: 0, axisLabelVisible: true }));
-  for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
+  if (S.layers.sig) for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
     if (side === 'short' && !showShorts()) continue;
     const x = res.open || res.pending;
     if (!x) continue;
     pl(x.epx ?? x.entry, '#ffb400', res.open ? 'vstup' : 'limit'); pl(x.stop, '#f0475a', 'stop'); pl(x.target, '#1fbf75', 'cíl');
   }
-  $('legend').innerHTML = (S.layers.ema ? '<span style="color:#7aa7ff">EMA 20</span> · <span style="color:#c58cff">50</span> · <span style="color:#fff">200</span>' : '') + (S.layers.don ? ' · <span style="color:#1fbf75">55 max</span> · <span style="color:#f0475a">20 min</span>' : '');
+  $('legend').innerHTML = [S.layers.ema ? '<span style="color:#7aa7ff">EMA 20</span> · <span style="color:#c58cff">50</span>' : '', S.layers.ema200 ? '<span style="color:#fff">EMA 200</span>' : ''].filter(Boolean).join(' · ') + (S.layers.don ? ' · <span style="color:#1fbf75">55 max</span> · <span style="color:#f0475a">20 min</span>' : '');
 }
 
 const ov = $('ov'), ctx = ov.getContext('2d');
@@ -255,6 +255,17 @@ function drawZones() {
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, H); ctx.clip();
   if (S.layers.sr) for (const l of A.sr) { const pad = (l.hi - l.lo) < l.price * 0.002 ? l.price * 0.001 : 0; rect(l.first, l.hi + pad, l.lo - pad, 'rgba(76,141,255,.10)', 'rgba(76,141,255,.55)', `${l.type === 'support' ? 'S' : 'R'} ${l.touches}×`); }
   if (S.layers.ob) for (const o of A.obs) rect(o.i, o.top, o.bot, o.side === 'long' ? 'rgba(0,200,200,.12)' : 'rgba(255,140,40,.12)', o.side === 'long' ? 'rgba(0,200,200,.7)' : 'rgba(255,140,40,.7)', o.side === 'long' ? 'OB ↑' : 'OB ↓');
+  if (S.layers.struct) for (const e of A.struct.events) {
+    const x0 = X(e.from), x1 = X(e.i), y = Y(e.price);
+    if (x0 == null || x1 == null || y == null || x1 < 0) continue;
+    const col = e.dir === 'up' ? '#1fbf75' : '#f0475a';
+    ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x0, y + .5); ctx.lineTo(x1, y + .5); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; ctx.textAlign = 'center';
+    ctx.font = (e.type === 'CHoCH' ? '600 ' : '') + '10px system-ui, sans-serif';
+    ctx.fillText(e.type, (x0 + x1) / 2, e.dir === 'up' ? y - 3 : y + 11);
+    ctx.font = '10px system-ui, sans-serif';
+  }
   if (S.layers.fvg) for (const f of A.fvgs) rect(f.start, f.top, f.bot, f.side === 'long' ? 'rgba(31,191,117,.16)' : 'rgba(240,71,90,.16)', null, f.side === 'long' ? 'FVG ↑' : 'FVG ↓');
   ctx.restore();
 }
@@ -300,12 +311,14 @@ function fvgCard(a, side) {
 }
 function renderCards(a) {
   const i = a.k.length - 1, last = a.lastClosed.c;
-  const ctxRow = a.trendUp == null ? 'Málo dat pro EMA 200.' : `Cena je <b class="${a.trendUp ? 'up' : 'dn'}">${a.trendUp ? 'nad' : 'pod'}</b> EMA 200, RSI ${a.rsi[i] != null ? a.rsi[i].toFixed(0) : '–'}.`;
+  const se = a.struct.events[a.struct.events.length - 1];
+  const ctxRow = (a.trendUp == null ? 'Málo dat pro EMA 200.' : `Cena je <b class="${a.trendUp ? 'up' : 'dn'}">${a.trendUp ? 'nad' : 'pod'}</b> EMA 200, RSI ${a.rsi[i] != null ? a.rsi[i].toFixed(0) : '–'}.`)
+    + (se ? `<br>Struktura: poslední zlom <b class="${se.dir === 'up' ? 'up' : 'dn'}">${se.type} ${se.dir === 'up' ? 'nahoru' : 'dolů'}</b> ${dstr(a.k[se.i].t)} přes ${fmt(se.price)}.` : '');
   $('cards').innerHTML = (S.tf !== 'D' ? `<p class="small" style="color:var(--warn)">Backtest byl na denních svíčkách. Na ${TF_NAME[S.tf]} bude víc obchodů a poplatky ukrojí víc.</p>` : '')
     + donCard(a, 'long') + fvgCard(a, 'long')
     + (showShorts() ? donCard(a, 'short') + fvgCard(a, 'short') : '')
     + `<div class="card"><h3>Zóny a kontext <span class="badge vis">jen vizuální</span></h3><p>${ctxRow}</p>
-    <p class="small">S/R (modře, počet dotyků), order blocky a nevyplněné FVG jsou orientační. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
+    <p class="small">S/R (modře, počet dotyků), zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky a nevyplněné FVG jsou orientační. Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
     ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td>${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`;
   const f = a.fvgLong.open || a.fvgLong.pending || (showShorts() && (a.fvgShort.open || a.fvgShort.pending));
   const lo20 = Math.min(...a.k.slice(-20).map(x => x.l)), hi55 = Math.max(...a.k.slice(-55).map(x => x.h));
@@ -331,7 +344,7 @@ function syncButtons() {
   document.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('on', !!S.layers[b.dataset.l]));
 }
 $('tfs').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { S.tf = b.dataset.tf; store.set('tf', S.tf); syncButtons(); show(); } });
-$('layers').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { S.layers[b.dataset.l] = !S.layers[b.dataset.l]; store.set('layers', S.layers); syncButtons(); if (A) { setData(A); renderCards(A); } } });
+$('layers').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { S.layers[b.dataset.l] = !S.layers[b.dataset.l]; store.set('layers2', S.layers); syncButtons(); if (A) { setData(A); renderCards(A); } } });
 
 let showId = 0;
 async function show() {
