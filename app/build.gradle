@@ -7,7 +7,7 @@ android {
         applicationId 'cz.petr.signaly'
         minSdk 26
         targetSdk 34
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
         versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
     }
     // Stálý podpisový klíč z tajemství SIGNING_KEYSTORE (viz README), aby šly nové verze
