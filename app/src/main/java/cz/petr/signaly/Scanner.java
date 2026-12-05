@@ -46,8 +46,10 @@ public final class Scanner {
         return bo.toByteArray();
     }
 
-    static List<Signals.K> klines(String cat, String sym, String tf) throws Exception {
-        String body = new String(get("/v5/market/kline?category=" + cat + "&symbol=" + sym + "&interval=" + tf + "&limit=400"), "UTF-8");
+    static List<Signals.K> klines(String cat, String sym, String tf) throws Exception { return klines(cat, sym, tf, 400); }
+
+    static List<Signals.K> klines(String cat, String sym, String tf, int limit) throws Exception {
+        String body = new String(get("/v5/market/kline?category=" + cat + "&symbol=" + sym + "&interval=" + tf + "&limit=" + limit), "UTF-8");
         JSONObject j = new JSONObject(body);
         if (j.optInt("retCode", -1) != 0) throw new Exception(sym + ": " + j.optString("retMsg"));
         JSONArray list = j.getJSONObject("result").getJSONArray("list");
@@ -105,6 +107,39 @@ public final class Scanner {
                         Thread.sleep(120);
                     }
                 }
+                // vlastní alarmy na cenu: 5min svíčky od okamžiku nastavení
+                JSONArray alarms = cfg.optJSONArray("alarms");
+                JSONObject done = new JSONObject(p.getString("alarmsDone", "{}"));
+                for (int a = 0; alarms != null && a < alarms.length(); a++) {
+                    JSONObject al = alarms.getJSONObject(a);
+                    String id = al.optString("id");
+                    if (id.isEmpty() || done.has(id)) continue;
+                    String cat = al.getString("cat"), sym = al.getString("sym");
+                    double price = al.getDouble("price");
+                    boolean above = "above".equals(al.optString("dir"));
+                    long created = al.optLong("created", 0) / 1000 - 300;
+                    try {
+                        List<Signals.K> k = klines(cat, sym, "5", 48);
+                        boolean hit = false;
+                        for (Signals.K c : k) if (c.t >= created && (above ? c.h >= price : c.l <= price)) { hit = true; break; }
+                        if (!hit) continue;
+                        done.put(id, now);
+                        String note = al.optString("note", "");
+                        String text = sym + ": cena " + (above ? "nad " : "pod ") + Signals.fmt(price) + " (teď " + Signals.fmt(k.get(k.size() - 1).c) + ")"
+                                + (note.isEmpty() ? "" : " · " + note);
+                        JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", true)
+                                .put("cat", cat).put("sym", sym).put("tf", "D");
+                        JSONArray nl = new JSONArray().put(e);
+                        for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
+                        log = nl;
+                        notify(ctx, ("alarm" + id).hashCode(), "Alarm " + sym, text, cat, sym, "D");
+                    } catch (Exception ex) {
+                        errors++;
+                        lastError = ex.getMessage();
+                    }
+                    Thread.sleep(120);
+                }
+                p.edit().putString("alarmsDone", done.toString()).apply();
                 for (Iterator<String> i = seen.keys(); i.hasNext(); ) {
                     String key = i.next();
                     if (now - seen.optLong(key) > 30L * 86400000L) i.remove();

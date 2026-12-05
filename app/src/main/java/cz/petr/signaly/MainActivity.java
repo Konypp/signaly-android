@@ -132,8 +132,15 @@ public class MainActivity extends Activity {
             SharedPreferences p = Scanner.prefs(MainActivity.this);
             try {
                 return new JSONObject().put("lastScan", p.getLong("lastScan", 0)).put("lastError", p.getString("lastError", ""))
-                        .put("notif", Scanner.canNotify(MainActivity.this)).toString();
+                        .put("notif", Scanner.canNotify(MainActivity.this))
+                        .put("alarmsDone", new JSONObject(p.getString("alarmsDone", "{}"))).toString();
             } catch (Exception e) { return "{}"; }
+        }
+
+        @JavascriptInterface
+        public void copyText(String text) {
+            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Signály záloha", text));
         }
 
         @JavascriptInterface

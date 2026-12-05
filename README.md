@@ -8,7 +8,7 @@ a upozorní na signály. Neobchoduje a nepotřebuje API klíče: bere jen veřej
 2. V telefonu ho otevři. Android se zeptá, jestli povolit instalaci z tohoto zdroje: povol.
 3. Po spuštění povol upozornění.
 
-Bez nastaveného podpisového klíče (viz Sestavení) je potřeba před instalací nové verze tu starou odinstalovat.
+Od verze 1.0.6 se APK podepisuje stále stejným klíčem (uloženým v cache GitHub Actions), takže nové verze jdou instalovat přes starou. Kdyby GitHub cache smazal (po 7 dnech bez sestavení), je potřeba jednou odinstalovat; seznam párů a alarmy přeneseš přes Upozornění → Záloha.
 
 ## Jak to funguje
 - `app/src/main/assets/web/` – rozhraní (graf, seznam párů, výběr párů z Bybitu). Stejná stránka běží i v prohlížeči.

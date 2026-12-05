@@ -59,6 +59,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:0 12px 8px}.seg button{min-height:38px;font-size:13px}
 .prow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #171d25}
 .prow label{display:contents;cursor:pointer}
+.sortRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:4px}
+select{background:#0b0e12;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:40px;font-size:15px}
+.row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--bg);position:relative}
+.row.dragging{z-index:10;background:#1a2433;box-shadow:0 6px 18px rgba(0,0,0,.5);transition:none}
+.alForm{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.alForm input,.alForm select,.alForm button{width:100%}.alForm #alNote,.alForm button{grid-column:1/-1}
+input[type=text],textarea{background:#0b0e12;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;font-size:16px;width:100%;color:inherit;font-family:inherit}
+textarea{margin:8px 0;resize:vertical}
+.al{display:flex;justify-content:space-between;align-items:center;gap:8px}.al time{display:block}
+.x{border:0;background:none;color:var(--mute);font-size:22px;min-height:40px;min-width:40px;padding:0}
+#toast{position:fixed;left:16px;right:16px;bottom:76px;background:#24303f;color:var(--ink);padding:12px 14px;border-radius:12px;z-index:30;opacity:0;pointer-events:none;transition:opacity .2s;font-size:14px}#toast.show{opacity:1}
 .err{background:#3d1820;color:#ffd0d6;padding:10px 12px;border-radius:10px;margin:8px 12px;display:none;font-size:14px}
 .empty{padding:30px 16px;text-align:center;color:var(--mute)}
 @media(min-width:900px){body{max-width:1100px;margin:0 auto;border-inline:1px solid var(--line)}#chartBox{height:60vh}}
@@ -69,6 +79,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 
 <section class="view show" id="vPairs">
   <div class="top"><h1>Páry</h1><button id="bEdit">Upravit seznam</button></div>
+  <div class="pad sortRow"><label class="small" for="sortSel">Řadit</label>
+    <select id="sortSel"><option value="custom">Vlastní pořadí</option><option value="signal">Aktivní signály nahoře</option><option value="up">Nejvíc rostoucí 24 h</option><option value="down">Nejvíc klesající 24 h</option><option value="name">Podle názvu</option></select>
+    <span class="small">Přesun: podrž řádek a táhni</span></div>
   <div id="pairs"></div>
 </section>
 
@@ -81,6 +94,17 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
   <div class="pad">
     <h2>Co dělat teď</h2>
     <div id="cards"></div>
+    <h2>Moje alarmy</h2>
+    <div class="card" id="alarmBox">
+      <div id="alarmList"></div>
+      <div class="alForm">
+        <select id="alDir" aria-label="Směr"><option value="auto">Dosáhne ceny</option><option value="above">Cena nad</option><option value="below">Cena pod</option></select>
+        <input id="alPrice" type="number" step="any" inputmode="decimal" placeholder="Cena" aria-label="Cena">
+        <input id="alNote" type="text" placeholder="Poznámka (nepovinné)" aria-label="Poznámka" maxlength="60">
+        <button id="alAdd" class="pri">Přidat alarm</button>
+      </div>
+      <p class="small">Alarm se spustí jednou. Na pozadí ho aplikace kontroluje zhruba každých 15 minut podle 5minutových svíček, takže zachytí i krátký knot.</p>
+    </div>
     <h2>Velikost pozice</h2>
     <div class="card">
       <div class="calc">
@@ -109,8 +133,17 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
       <label class="toggle"><input type="checkbox" id="cShorts"> short signály u perpů (netestované)</label>
       <p class="small">Spot páry dostávají jen signály ke koupi a prodeji. Perpy i long a short. Signál se počítá jen z uzavřené svíčky.</p>
     </div>
+    <h2>Moje alarmy</h2>
+    <div id="allAlarms" class="card"></div>
     <h2>Historie</h2>
     <div id="log" class="card"></div>
+    <h2>Záloha</h2>
+    <div class="card">
+      <p class="small">Před instalací nové verze si zkopíruj zálohu (seznam párů, pořadí, alarmy) a po instalaci ji sem vlož.</p>
+      <button id="bBackup" style="width:100%">Kopírovat zálohu</button>
+      <textarea id="restoreTxt" rows="3" placeholder="Sem vlož zálohu" aria-label="Text zálohy"></textarea>
+      <button id="bRestore" style="width:100%">Obnovit ze zálohy</button>
+    </div>
   </div>
 </section>
 
@@ -124,6 +157,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
   <div id="pickList"></div>
 </div>
 
+<div id="toast" role="status"></div>
 <nav>
   <button data-v="vPairs" class="on">Páry</button>
   <button data-v="vChart">Graf</button>

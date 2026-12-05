@@ -12,8 +12,8 @@ const store = {
 };
 const PERPS = ['SOL', 'NEAR', 'WIF', 'HYPE', 'PUMPFUN', 'UNI', 'POPCAT', 'INJ', 'FARTCOIN', 'WLD', 'TAO', 'LINK', 'FIL', 'ATOM', 'TIA', '1000PEPE', 'SEI', 'PENGU', '1000BONK', 'SUI', 'XRP', 'DOGE', 'BTC'];
 const DEFAULT_WATCH = [
-  { cat: 'spot', sym: 'BTCUSDT', alerts: true }, { cat: 'spot', sym: 'ZECUSDT', alerts: true },
-  ...PERPS.map(s => ({ cat: 'linear', sym: s + 'USDT', alerts: true })),
+  { cat: 'spot', sym: 'BTCUSDT', alerts: true },
+  ...['ZEC', ...PERPS].map(s => ({ cat: 'linear', sym: s + 'USDT', alerts: true })),
 ];
 const S = {
   watch: store.get('watch', DEFAULT_WATCH),
@@ -24,7 +24,12 @@ const S = {
   shorts: store.get('shorts', true),
   tickers: { spot: {}, linear: {}, inverse: {} },
   summary: store.get('summary', {}),
+  sort: store.get('sort', 'custom'),
+  alarms: store.get('alarms', []),
 };
+// ZEC na Bybitu není na spotu, jen jako perp
+for (const w of S.watch) if (w.cat === 'spot' && w.sym === 'ZECUSDT' && !S.watch.some(x => x.cat === 'linear' && x.sym === 'ZECUSDT')) w.cat = 'linear';
+S.watch = S.watch.filter(w => !(w.cat === 'spot' && w.sym === 'ZECUSDT'));
 const CAT = { spot: 'Spot', linear: 'Perp USDT', inverse: 'Inverse (USD)' };
 const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['720', '12h'], ['D', '1D'], ['W', '1T']];
 const TF_NAME = Object.fromEntries(TFS);
@@ -34,7 +39,8 @@ const BELL_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentCo
 const BELL_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16zM10 20.5h4M4 4l16 16"/></svg>';
 function saveWatch() {
   store.set('watch', S.watch);
-  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts }));
+  store.set('alarms', S.alarms);
+  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts, alarms: S.alarms.filter(a => !a.done) }));
 }
 
 // ---------------------------------------------------------------- data z Bybitu
@@ -102,10 +108,13 @@ window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf) S.tf = tf; s
 function renderPairs() {
   if (!S.watch.length) { $('pairs').innerHTML = '<p class="empty">Seznam je prázdný. Klepni na „Upravit seznam“.</p>'; return; }
   $('pairs').innerHTML = ['linear', 'spot', 'inverse'].map(cat => {
-    const ws = S.watch.filter(w => w.cat === cat);
+    const ws = sorted(S.watch.filter(w => w.cat === cat));
     if (!ws.length) return '';
+    const known = Object.keys(S.tickers[cat]).length > 0;
     return `<div class="sec">${CAT[cat]} · ${ws.length}</div>` + ws.map(w => {
       const t = S.tickers[cat][w.sym], s = S.summary[key(w)];
+      const missing = known && !t ? `<span class="chip dn">na Bybitu není jako ${CAT[cat].toLowerCase()}</span>` : '';
+      const nAl = S.alarms.filter(a => !a.done && a.cat === cat && a.sym === w.sym).length;
       const ch = t ? +t.price24hPcnt * 100 : null;
       const chips = s ? [
         s.donL ? '<span class="chip up">trend long</span>' : '', s.donS ? '<span class="chip dn">trend short</span>' : '',
@@ -116,11 +125,81 @@ function renderPairs() {
       return `<div class="row" data-k="${esc(key(w))}"><b>${esc(w.sym)}</b>
         <span class="px">${t ? fmt(+t.lastPrice) : '…'}${ch != null ? `<small class="${ch >= 0 ? 'up' : 'dn'}">${ch >= 0 ? '+' : ''}${num(ch, 2)} %</small>` : ''}</span>
         <button class="bell ${w.alerts ? 'on' : ''}" data-bell="${esc(key(w))}" aria-label="Upozornění ${esc(w.sym)}">${w.alerts ? BELL_ON : BELL_OFF}</button>
-        <span class="chips">${chips}</span></div>`;
+        <span class="chips">${missing}${chips}${nAl ? `<span class="chip wt">alarm ${nAl}×</span>` : ''}</span></div>`;
     }).join('');
   }).join('');
 }
+function signalScore(w) {
+  const s = S.summary[key(w)]; if (!s) return 0;
+  return (s.fvgL === 'open' || s.fvgS === 'open' ? 4 : 0) + (s.fvgL || s.fvgS ? 2 : 0) + (s.donL || s.donS ? 1 : 0);
+}
+function sorted(ws) {
+  const t = w => S.tickers[w.cat][w.sym];
+  if (S.sort === 'name') return ws.slice().sort((a, b) => a.sym.localeCompare(b.sym));
+  if (S.sort === 'up') return ws.slice().sort((a, b) => (t(b) ? +t(b).price24hPcnt : -9) - (t(a) ? +t(a).price24hPcnt : -9));
+  if (S.sort === 'down') return ws.slice().sort((a, b) => (t(a) ? +t(a).price24hPcnt : 9) - (t(b) ? +t(b).price24hPcnt : 9));
+  if (S.sort === 'signal') return ws.slice().sort((a, b) => signalScore(b) - signalScore(a));
+  return ws;
+}
+$('sortSel').value = S.sort;
+$('sortSel').addEventListener('change', () => { S.sort = $('sortSel').value; store.set('sort', S.sort); renderPairs(); });
+
+// Přesouvání: dlouhé podržení řádku a tažení (jen ve vlastním pořadí, v rámci jedné sekce).
+let lp = null, drag = null, justDragged = false;
+const scroller = $('vPairs');
+function startDrag(row, y) {
+  const cat = row.dataset.k.split('|')[0];
+  const rows = [...document.querySelectorAll('#pairs .row')].filter(r => r.dataset.k.startsWith(cat + '|'));
+  drag = { row, rows, from: rows.indexOf(row), to: rows.indexOf(row), y0: y, s0: scroller.scrollTop, h: row.offsetHeight, cat };
+  row.classList.add('dragging');
+  rows.forEach(r => { if (r !== row) r.style.transition = 'transform .15s'; });
+  try { navigator.vibrate && navigator.vibrate(20); } catch {}
+}
+function moveDrag(y) {
+  const top = scroller.getBoundingClientRect().top, bottom = scroller.getBoundingClientRect().bottom;
+  if (y < top + 60) scroller.scrollTop -= 10; else if (y > bottom - 60) scroller.scrollTop += 10;
+  const dy = y - drag.y0 + scroller.scrollTop - drag.s0;
+  drag.row.style.transform = `translateY(${dy}px)`;
+  drag.to = Math.max(0, Math.min(drag.rows.length - 1, drag.from + Math.round(dy / drag.h)));
+  drag.rows.forEach((r, j) => {
+    if (r === drag.row) return;
+    const off = drag.from < j && j <= drag.to ? -drag.h : drag.to <= j && j < drag.from ? drag.h : 0;
+    r.style.transform = off ? `translateY(${off}px)` : '';
+  });
+}
+function endDrag() {
+  const d = drag; drag = null; justDragged = true; setTimeout(() => justDragged = false, 80);
+  if (d.to !== d.from) {
+    const sub = S.watch.filter(w => w.cat === d.cat);
+    const [m] = sub.splice(d.from, 1); sub.splice(d.to, 0, m);
+    S.watch = ['linear', 'spot', 'inverse'].flatMap(c => c === d.cat ? sub : S.watch.filter(w => w.cat === c));
+    saveWatch();
+  }
+  renderPairs();
+}
+function cancelLp() { if (lp) { clearTimeout(lp.timer); lp = null; } }
+function pressStart(e, y) {
+  const r = e.target.closest('.row');
+  if (!r || e.target.closest('.bell')) return;
+  if (S.sort !== 'custom') { lp = { y, timer: setTimeout(() => { lp = null; showToast('Přesouvat jde jen při řazení „Vlastní pořadí“.'); }, 500) }; return; }
+  lp = { y, timer: setTimeout(() => { lp = null; startDrag(r, y); }, 450) };
+}
+$('pairs').addEventListener('touchstart', e => pressStart(e, e.touches[0].clientY), { passive: true });
+$('pairs').addEventListener('touchmove', e => {
+  const y = e.touches[0].clientY;
+  if (drag) { e.preventDefault(); moveDrag(y); } else if (lp && Math.abs(y - lp.y) > 8) cancelLp();
+}, { passive: false });
+$('pairs').addEventListener('touchend', () => { cancelLp(); if (drag) endDrag(); });
+$('pairs').addEventListener('touchcancel', () => { cancelLp(); if (drag) endDrag(); });
+$('pairs').addEventListener('mousedown', e => pressStart(e, e.clientY));
+window.addEventListener('mousemove', e => { if (drag) moveDrag(e.clientY); else if (lp && Math.abs(e.clientY - lp.y) > 8) cancelLp(); });
+window.addEventListener('mouseup', () => { cancelLp(); if (drag) endDrag(); });
+$('pairs').addEventListener('contextmenu', e => e.preventDefault());
+let toastT;
+function showToast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 2500); }
+
 $('pairs').addEventListener('click', e => {
+  if (justDragged) return;
   const b = e.target.closest('[data-bell]');
   if (b) { const w = S.watch.find(x => key(x) === b.dataset.bell); w.alerts = !w.alerts; saveWatch(); renderPairs(); return; }
   const r = e.target.closest('[data-k]');
@@ -132,7 +211,7 @@ async function refreshPrices() {
 }
 
 // ---------------------------------------------------------------- výběr párů
-let pickCat = 'linear', pickRows = [];
+let pickCat = 'linear', pickRows = [], pickFirst = new Set();
 $('pickCat').innerHTML = Object.entries(CAT).map(([c, n]) => `<button data-c="${c}">${n}</button>`).join('');
 async function openPicker() {
   $('picker').classList.add('show');
@@ -146,6 +225,9 @@ async function loadPick() {
     const list = await loadTickers(pickCat);
     pickRows = list.filter(t => pickCat === 'inverse' || /USDT$/.test(t.symbol)).sort((a, b) => +b.turnover24h - +a.turnover24h);
     if (pickCat === 'inverse') pickRows.forEach(t => t.turnover24h = +t.volume24h); // u inverse je objem v USD
+    // zaškrtnuté páry nahoru (pořadí se drží, dokud se výběr nezavře nebo nepřepne)
+    pickFirst = new Set(S.watch.filter(w => w.cat === pickCat).map(w => w.sym));
+    pickRows.sort((a, b) => (pickFirst.has(b.symbol) - pickFirst.has(a.symbol)) || (+b.turnover24h - +a.turnover24h));
   } catch (e) { $('pickList').innerHTML = `<p class="empty">${esc(e.message || e)}</p>`; return; }
   renderPick();
 }
@@ -153,7 +235,8 @@ function renderPick() {
   const q = $('pickQ').value.trim().toUpperCase();
   const on = new Set(S.watch.filter(w => w.cat === pickCat).map(w => w.sym));
   const rows = pickRows.filter(t => !q || t.symbol.includes(q)).slice(0, 150);
-  $('pickList').innerHTML = rows.map((t, i) => `<div class="prow"><label><input type="checkbox" data-s="${esc(t.symbol)}" ${on.has(t.symbol) ? 'checked' : ''}>
+  const nSel = rows.filter(t => pickFirst.has(t.symbol)).length;
+  $('pickList').innerHTML = rows.map((t, i) => (i === 0 && nSel ? `<div class="sec">Sledované · ${nSel}</div>` : '') + (i === nSel && nSel ? '<div class="sec">Ostatní podle objemu</div>' : '') + `<div class="prow"><label><input type="checkbox" data-s="${esc(t.symbol)}" ${on.has(t.symbol) ? 'checked' : ''}>
     <span><b>${esc(t.symbol)}</b><br><span class="small">objem 24 h ${money(+t.turnover24h)} USD</span></span>
     <span class="${+t.price24hPcnt >= 0 ? 'up' : 'dn'}" style="text-align:right">${fmt(+t.lastPrice)}<br><small>${num(+t.price24hPcnt * 100, 2)} %</small></span></label></div>`).join('') || '<p class="empty">Nic nenalezeno.</p>';
 }
@@ -166,7 +249,8 @@ $('pickList').addEventListener('change', e => {
 $('pickCat').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { pickCat = b.dataset.c; loadPick(); } });
 $('pickQ').addEventListener('input', renderPick);
 $('bTop').addEventListener('click', () => {
-  for (const t of pickRows.slice(0, 10)) if (!S.watch.some(w => w.cat === pickCat && w.sym === t.symbol)) S.watch.push({ cat: pickCat, sym: t.symbol, alerts: true });
+  const top = pickRows.slice().sort((a, b) => +b.turnover24h - +a.turnover24h).slice(0, 10);
+  for (const t of top) if (!S.watch.some(w => w.cat === pickCat && w.sym === t.symbol)) S.watch.push({ cat: pickCat, sym: t.symbol, alerts: true });
   saveWatch(); renderPick();
 });
 $('bEdit').addEventListener('click', openPicker);
@@ -349,6 +433,8 @@ $('layers').addEventListener('click', e => { const b = e.target.closest('[data-l
 let showId = 0;
 async function show() {
   const id = ++showId, sel = S.sel;
+  if (window._alSel !== key(sel)) { window._alSel = key(sel); $('alPrice').value = ''; }
+  renderAlarmBox();
   $('sym').textContent = sel.sym; $('catBadge').textContent = CAT[sel.cat] + ' · ' + TF_NAME[S.tf];
   try {
     const k = await klines(sel.cat, sel.sym, S.tf);
@@ -356,10 +442,89 @@ async function show() {
     if (k.length < 60) { $('cards').innerHTML = '<p class="mute">Na tomto páru je málo svíček.</p>'; return; }
     const first = !A || A.key !== key(sel) + S.tf;
     A = L.analyze(k); A.key = key(sel) + S.tf;
-    setData(A); renderCards(A);
+    setData(A); renderCards(A); renderAlarmBox();
     if (first) { const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - 90, to: k.length + 5 }); fit(); setTimeout(fit, 80); }
   } catch (e) { if (id === showId) { netErr(e); $('cards').innerHTML = `<p class="dn">${esc(e.message || e)}</p>`; } }
 }
+
+// ---------------------------------------------------------------- vlastní alarmy na cenu
+// Alarm se spustí jednou, když cena dosáhne úrovně. Na pozadí ho hlídá Android (5min svíčky od nastavení).
+const ALARM_DIR = { above: 'Cena nad', below: 'Cena pod' };
+function alarmText(a) { return `${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}`; }
+function alarmItem(a, withSym) {
+  return `<div class="it al" data-al="${esc(a.id)}"><span>${withSym ? `<b>${esc(a.sym)}</b> ` : ''}${alarmText(a)}
+    <time>${a.done ? 'spuštěno ' + dstr(a.done / 1000, true) : 'nastaveno ' + dstr(a.created / 1000, true)}</time></span>
+    <button class="x" data-del="${esc(a.id)}" aria-label="Smazat alarm">×</button></div>`;
+}
+function renderAlarmBox() {
+  if (!$('alarmBox')) return;
+  const mine = S.alarms.filter(a => a.cat === S.sel.cat && a.sym === S.sel.sym);
+  $('alarmList').innerHTML = mine.length ? mine.map(a => alarmItem(a, false)).join('') : '<p class="small">Pro tento pár zatím žádný alarm.</p>';
+  const last = A && A.key === key(S.sel) + S.tf ? A.last.c : null;
+  if (last && !$('alPrice').value) $('alPrice').value = +last.toPrecision(6);
+}
+function syncAlarmsFromNative() {
+  if (!N) return;
+  try {
+    const done = JSON.parse(N.getStatus()).alarmsDone || {};
+    let ch = false;
+    for (const a of S.alarms) if (!a.done && done[a.id]) { a.done = done[a.id]; ch = true; }
+    if (ch) saveWatch();
+  } catch {}
+}
+function checkAlarmsBrowser() {
+  if (N) return;
+  for (const a of S.alarms) {
+    if (a.done) continue;
+    const t = S.tickers[a.cat][a.sym]; if (!t) continue;
+    const p = +t.lastPrice;
+    if (a.dir === 'above' ? p >= a.price : p <= a.price) {
+      a.done = Date.now();
+      const text = `${a.sym}: ${ALARM_DIR[a.dir].toLowerCase()} ${fmt(a.price)} (teď ${fmt(p)})`;
+      blog.unshift({ at: Date.now(), text, tested: true, cat: a.cat, sym: a.sym, tf: S.tf }); store.set('log', blog);
+      try { if (Notification.permission === 'granted') new Notification('Alarm ' + a.sym, { body: text }); } catch {}
+    }
+  }
+  saveWatch();
+}
+$('alAdd').addEventListener('click', () => {
+  const price = parseFloat(String($('alPrice').value).replace(',', '.'));
+  if (!(price > 0)) { showToast('Zadej cenu.'); return; }
+  const last = A && A.key === key(S.sel) + S.tf ? A.last.c : null;
+  let dir = $('alDir').value;
+  if (dir === 'auto') dir = last && price < last ? 'below' : 'above';
+  S.alarms.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: S.sel.cat, sym: S.sel.sym, dir, price, note: $('alNote').value.trim().slice(0, 60), created: Date.now() });
+  $('alNote').value = '';
+  saveWatch(); renderAlarmBox(); showToast(`Alarm nastaven: ${ALARM_DIR[dir].toLowerCase()} ${fmt(price)}`);
+});
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-del]');
+  if (d) { S.alarms = S.alarms.filter(a => a.id !== d.dataset.del); saveWatch(); renderAlarmBox(); renderAlerts(); renderPairs(); return; }
+  const it = e.target.closest('#allAlarms [data-al]');
+  if (it) { const a = S.alarms.find(x => x.id === it.dataset.al); if (a) window.openPair(a.cat, a.sym); }
+});
+
+// ---------------------------------------------------------------- záloha nastavení
+function backupText() { return JSON.stringify({ v: 1, watch: S.watch, alarms: S.alarms, scanTfs: S.scanTfs, shorts: S.shorts, sort: S.sort }); }
+$('bBackup').addEventListener('click', async () => {
+  const t = backupText();
+  let ok = false;
+  try { if (N && N.copyText) { N.copyText(t); ok = true; } else { await navigator.clipboard.writeText(t); ok = true; } } catch {}
+  $('restoreTxt').value = t;
+  showToast(ok ? 'Záloha zkopírovaná do schránky. Ulož si ji třeba do poznámek.' : 'Zkopíruj text zálohy z políčka níže.');
+});
+$('bRestore').addEventListener('click', () => {
+  try {
+    const d = JSON.parse($('restoreTxt').value);
+    if (!Array.isArray(d.watch)) throw new Error();
+    S.watch = d.watch.filter(w => w && w.cat && w.sym).map(w => ({ cat: String(w.cat), sym: String(w.sym), alerts: w.alerts !== false }));
+    S.alarms = Array.isArray(d.alarms) ? d.alarms.filter(a => a && a.id && a.sym && a.price > 0) : [];
+    if (Array.isArray(d.scanTfs)) { S.scanTfs = d.scanTfs; store.set('scanTfs', S.scanTfs); }
+    if (typeof d.shorts === 'boolean') { S.shorts = d.shorts; store.set('shorts', S.shorts); }
+    if (d.sort) { S.sort = d.sort; store.set('sort', S.sort); $('sortSel').value = S.sort; }
+    saveWatch(); renderPairs(); renderAlerts(); refreshPrices(); showToast(`Obnoveno: ${S.watch.length} párů, ${S.alarms.length} alarmů.`);
+  } catch { showToast('Tohle nevypadá jako záloha ze Signálů.'); }
+});
 
 // ---------------------------------------------------------------- souhrn pro seznam (stav signálů)
 let summarizing = false;
@@ -378,6 +543,7 @@ async function summarize() {
     }
     if (!N) for (const tf of S.scanTfs.filter(t => t !== 'D')) for (const w of S.watch) { try { browserAlerts(w, tf, L.analyze(await klines(w.cat, w.sym, tf))); } catch {} }
     store.set('summary', S.summary);
+    checkAlarmsBrowser();
   } finally { summarizing = false; }
 }
 
@@ -414,6 +580,9 @@ function renderAlerts() {
     $('bNotif').textContent = g ? 'Upozornění jsou povolená' : 'Povolit upozornění';
   }
   $('scanInfo').innerHTML = info;
+  syncAlarmsFromNative();
+  const act = S.alarms.filter(a => !a.done), done = S.alarms.filter(a => a.done);
+  $('allAlarms').innerHTML = S.alarms.length ? [...act, ...done].map(a => alarmItem(a, true)).join('') : '<p class="small">Žádné alarmy. Nastavíš je v detailu páru pod grafem.</p>';
   $('log').innerHTML = log.length ? log.map(l => `<div class="it" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)}</time>${esc(l.text)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : '<p class="mute">Zatím žádné signály.</p>';
 }
 $('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
@@ -427,7 +596,8 @@ $('bScan').addEventListener('click', () => {
   $('bScan').textContent = 'Kontroluji…';
   if (N) N.scanNow(); else summarize().then(window.onScanDone);
 });
-window.onScanDone = () => { $('bScan').textContent = 'Skenovat teď'; renderAlerts(); };
+window.onScanDone = () => { $('bScan').textContent = 'Skenovat teď'; renderAlerts(); renderPairs(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncAlarmsFromNative(); renderPairs(); } });
 
 // ---------------------------------------------------------------- start
 syncButtons(); renderPairs(); saveWatch();
