@@ -93,6 +93,7 @@ function money(x) { return x >= 1e9 ? num(x / 1e9) + ' mld' : x >= 1e6 ? num(x /
 // ---------------------------------------------------------------- navigace
 let view = 'vPairs';
 function go(v) {
+  if (v !== 'vChart' && typeof setAlMode === 'function' && alMode) setAlMode(false);
   view = v;
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('show', x.id === v));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -101,7 +102,7 @@ function go(v) {
 }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
 $('bBack').addEventListener('click', () => go('vPairs'));
-window.goBack = () => { if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
+window.goBack = () => { if ($('alSheet').classList.contains('show')) { closeSheet(); return true; } if (alMode) { setAlMode(false); return true; } if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
 window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf) S.tf = tf; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
 
 // ---------------------------------------------------------------- seznam párů
@@ -352,8 +353,85 @@ function drawZones() {
   }
   if (S.layers.fvg) for (const f of A.fvgs) rect(f.start, f.top, f.bot, f.side === 'long' ? 'rgba(31,191,117,.16)' : 'rgba(240,71,90,.16)', null, f.side === 'long' ? 'FVG ↑' : 'FVG ↓');
   ctx.restore();
+  // čáry alarmů (aktivní pro zobrazený pár + právě tažený/nový)
+  const lines = S.alarms.filter(a => !a.done && a.cat === S.sel.cat && a.sym === S.sel.sym && (!alEdit || alEdit.id !== a.id)).map(a => ({ price: a.price, hot: false }));
+  if (alEdit) lines.push({ price: alEdit.price, hot: true });
+  ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left';
+  for (const l of lines) {
+    const y = Y(l.price); if (y == null || y < 0 || y > H) continue;
+    ctx.strokeStyle = l.hot ? '#ffffff' : '#ffb400'; ctx.lineWidth = l.hot ? 1.5 : 1; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(right, Math.round(y) + .5); ctx.stroke(); ctx.setLineDash([]);
+    const label = 'alarm ' + fmt(l.price), tw = ctx.measureText(label).width + 10;
+    ctx.fillStyle = l.hot ? '#ffffff' : '#ffb400'; ctx.fillRect(6, y - 9, tw, 18);
+    ctx.fillStyle = '#0e1116'; ctx.fillText(label, 11, y + 4);
+  }
 }
 requestAnimationFrame(drawZones);
+
+// ---------------------------------------------------------------- alarmy v grafu
+// Režim Alarm: klepnutí do grafu = nový alarm na té ceně, tažení čáry = posun, klepnutí na čáru = úprava.
+let alMode = false, alEdit = null, alDown = null;
+function setAlMode(on) {
+  alMode = on;
+  $('bAlMode').classList.toggle('on', on); $('bAlMode').setAttribute('aria-pressed', on);
+  $('bAlMode').textContent = on ? 'Hotovo' : '+ Alarm';
+  $('alLayer').classList.toggle('on', on); $('alHint').classList.toggle('on', on);
+  chart.applyOptions({ handleScroll: !on, handleScale: !on });
+  if (!on) closeSheet();
+}
+$('bAlMode').addEventListener('click', () => setAlMode(!alMode));
+function roundP(p) { const d = prec(p); return +p.toFixed(d); }
+function lastPx() { return A && A.key === key(S.sel) + S.tf ? A.last.c : null; }
+function priceAt(y) { const p = candles.coordinateToPrice(y); return p == null ? null : roundP(p); }
+$('alLayer').addEventListener('pointerdown', e => {
+  if (!A) return;
+  const r = $('alLayer').getBoundingClientRect(), y = e.clientY - r.top;
+  const mine = S.alarms.filter(a => !a.done && a.cat === S.sel.cat && a.sym === S.sel.sym);
+  let hit = null, best = 16;
+  for (const a of mine) { const ay = candles.priceToCoordinate(a.price); if (ay != null && Math.abs(ay - y) < best) { best = Math.abs(ay - y); hit = a; } }
+  const p = hit ? hit.price : priceAt(y);
+  if (p == null) return;
+  alEdit = { id: hit ? hit.id : null, price: p, note: hit ? hit.note || '' : '' };
+  alDown = { y, moved: false, top: r.top };
+  $('alLayer').setPointerCapture(e.pointerId);
+  closeSheet(true);
+});
+$('alLayer').addEventListener('pointermove', e => {
+  if (!alDown) return;
+  const y = e.clientY - alDown.top;
+  if (Math.abs(y - alDown.y) > 4) alDown.moved = true;
+  if (alDown.moved) { const p = priceAt(y); if (p != null) alEdit.price = p; }
+});
+$('alLayer').addEventListener('pointerup', () => { if (!alDown) return; alDown = null; openSheet(); });
+$('alLayer').addEventListener('pointercancel', () => { alDown = null; alEdit = null; });
+function dirFor(price) { const l = lastPx(); return l != null && price < l ? 'below' : 'above'; }
+function sheetDir() {
+  const p = parseFloat(String($('alShPrice').value).replace(',', '.'));
+  if (p > 0 && alEdit) alEdit.price = p;
+  $('alShDir').textContent = p > 0 ? (dirFor(p) === 'above' ? 'cena nad' : 'cena pod') + (lastPx() ? ` · teď ${fmt(lastPx())}` : '') : '';
+}
+function openSheet() {
+  if (!alEdit) return;
+  $('alShTitle').textContent = alEdit.id ? 'Upravit alarm' : 'Nový alarm';
+  $('alShPrice').value = alEdit.price; $('alShNote').value = alEdit.note;
+  $('alShDel').style.visibility = alEdit.id ? 'visible' : 'hidden';
+  sheetDir(); $('alSheet').classList.add('show');
+}
+function closeSheet(keepEdit) { $('alSheet').classList.remove('show'); if (!keepEdit) alEdit = null; }
+$('alShPrice').addEventListener('input', sheetDir);
+$('alShCancel').addEventListener('click', () => closeSheet());
+$('alShDel').addEventListener('click', () => {
+  S.alarms = S.alarms.filter(a => a.id !== alEdit.id); saveWatch(); closeSheet(); renderAlarmBox(); showToast('Alarm smazán.');
+});
+$('alShSave').addEventListener('click', () => {
+  const price = parseFloat(String($('alShPrice').value).replace(',', '.'));
+  if (!(price > 0)) { showToast('Zadej cenu.'); return; }
+  // nové id, aby aplikace na pozadí hlídala alarm znovu od teď
+  const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: S.sel.cat, sym: S.sel.sym, dir: dirFor(price), price, note: $('alShNote').value.trim().slice(0, 60), created: Date.now() };
+  if (alEdit.id) S.alarms = S.alarms.filter(x => x.id !== alEdit.id);
+  S.alarms.push(a); saveWatch(); closeSheet(); renderAlarmBox(); renderPairs();
+  showToast(`Alarm: ${ALARM_DIR[a.dir].toLowerCase()} ${fmt(price)}`);
+});
 
 // ---------------------------------------------------------------- karty
 const BT = {

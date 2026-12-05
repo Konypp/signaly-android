@@ -69,6 +69,12 @@ textarea{margin:8px 0;resize:vertical}
 .al{display:flex;justify-content:space-between;align-items:center;gap:8px}.al time{display:block}
 .x{border:0;background:none;color:var(--mute);font-size:22px;min-height:40px;min-width:40px;padding:0}
 #toast{position:fixed;left:16px;right:16px;bottom:76px;background:#24303f;color:var(--ink);padding:12px 14px;border-radius:12px;z-index:30;opacity:0;pointer-events:none;transition:opacity .2s;font-size:14px}#toast.show{opacity:1}
+#bAlMode{min-height:36px;padding:6px 12px;font-size:14px}#bAlMode.on{background:#3b2f0d;border-color:var(--warn);color:#ffcf5a}
+#alLayer{position:absolute;inset:0;z-index:5;display:none;touch-action:none;cursor:crosshair}#alLayer.on{display:block}
+#alHint{position:absolute;left:8px;right:8px;top:24px;z-index:6;background:rgba(59,47,13,.92);color:#ffcf5a;font-size:13px;padding:7px 10px;border-radius:8px;display:none;pointer-events:none}#alHint.on{display:block}
+#alSheet{position:fixed;left:0;right:0;bottom:0;z-index:25;background:#151a21;border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));display:none;gap:10px}#alSheet.show{display:grid}
+.shTitle{font-weight:700;font-size:16px}.shRow{display:flex;gap:8px;align-items:center}.shRow input{flex:1}
+.shBtns{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}
 .err{background:#3d1820;color:#ffd0d6;padding:10px 12px;border-radius:10px;margin:8px 12px;display:none;font-size:14px}
 .empty{padding:30px 16px;text-align:center;color:var(--mute)}
 @media(min-width:900px){body{max-width:1100px;margin:0 auto;border-inline:1px solid var(--line)}#chartBox{height:60vh}}
@@ -86,10 +92,10 @@ textarea{margin:8px 0;resize:vertical}
 </section>
 
 <section class="view" id="vChart">
-  <div class="top"><button id="bBack" aria-label="Zpět">‹</button><h1 id="sym">–</h1><span id="catBadge" class="chip"></span></div>
+  <div class="top"><button id="bBack" aria-label="Zpět">‹</button><h1 id="sym">–</h1><span id="catBadge" class="chip"></span><button id="bAlMode" aria-pressed="false">+ Alarm</button></div>
   <div class="bar" id="tfs"></div>
   <div class="bar" id="layers"></div>
-  <div id="chartBox"><div id="legend"></div><div id="chart"></div><canvas id="ov"></canvas></div>
+  <div id="chartBox"><div id="legend"></div><div id="chart"></div><canvas id="ov"></canvas><div id="alLayer"></div><div id="alHint">Klepni do grafu na cenu alarmu, nebo přetáhni existující čáru alarmu.</div></div>
   <div id="rsiBox"></div>
   <div class="pad">
     <h2>Co dělat teď</h2>
@@ -157,6 +163,12 @@ textarea{margin:8px 0;resize:vertical}
   <div id="pickList"></div>
 </div>
 
+<div id="alSheet" role="dialog" aria-label="Alarm">
+  <div class="shTitle" id="alShTitle">Nový alarm</div>
+  <div class="shRow"><input id="alShPrice" type="number" step="any" inputmode="decimal" aria-label="Cena alarmu"><span id="alShDir" class="chip"></span></div>
+  <input id="alShNote" type="text" placeholder="Poznámka (nepovinné)" maxlength="60" aria-label="Poznámka">
+  <div class="shBtns"><button id="alShDel">Smazat</button><button id="alShCancel">Zrušit</button><button id="alShSave" class="pri">Uložit</button></div>
+</div>
 <div id="toast" role="status"></div>
 <nav>
   <button data-v="vPairs" class="on">Páry</button>
