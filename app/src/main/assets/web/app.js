@@ -295,25 +295,34 @@ function setData(a) {
   sDhi.setData(ser(a.don.entryHi, S.layers.don)); sDlo.setData(ser(a.don.exitLo, S.layers.don));
   sRsi.setData(ser(a.rsi, true));
   $('rsiBox').classList.toggle('hide', !S.layers.rsi);
-  const m = [];
-  if (S.layers.sig) for (const e of a.don.events) {
-    if (e.side === 'short' && !showShorts()) continue;
-    const Lg = e.side === 'long', en = e.kind === 'entry';
-    m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: (en ? 'D ' : 'D× ') + (Lg ? 'L' : 'S') });
-  }
-  if (S.layers.sig) for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
-    if (side === 'short' && !showShorts()) continue;
-    for (const t of res.trades.slice(-6)) {
-      m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: 'F' });
-      if (t.xi != null) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: (t.ret * 100).toFixed(0) + '%' });
+  // Jen relevantní značky: denní strategie na 1D/12h, sweep strategie na 12h/1h,
+  // a jen poslední událost, pokud je čerstvá (posledních RECENT svíček) nebo pořád aktivní.
+  const m = [], n = a.k.length, RECENT = 15;
+  const fresh = i => i != null && i >= n - RECENT;
+  const daily = S.tf === 'D' || S.tf === 'W' || S.tf === '720';
+  if (S.layers.sig && daily) {
+    for (const side of ['long', 'short']) {
+      if (side === 'short' && !showShorts()) continue;
+      const e = [...a.don.events].reverse().find(x => x.side === side);
+      const inPos = side === 'long' ? a.don.long : a.don.short;
+      if (e && (inPos || fresh(e.i))) {
+        const Lg = side === 'long', en = e.kind === 'entry';
+        m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: `Donchian ${en ? (Lg ? 'long' : 'short') : 'výstup'}` });
+      }
+      const res = side === 'long' ? a.fvgLong : a.fvgShort, t = res.trades[res.trades.length - 1];
+      if (t && (res.open === t || fresh(t.xi))) {
+        m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: 'FVG ' + side });
+        if (t.xi != null) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
+      }
     }
   }
   const sb = a.sb && a.sb.r;
-  if (S.layers.sig && sb) {
-    if (S.tf === '720') for (const sw of sb.sweeps.slice(-8)) m.push({ time: sw.t + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'sweep' });
-    if (S.tf === '60') for (const t of sb.trades.slice(-6)) {
-      m.push({ time: t.et + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'SB' });
-      if (t.xi != null) m.push({ time: t.xt + TZ, position: 'aboveBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: (t.ret * 100).toFixed(1) + '%' });
+  if (S.layers.sig && sb && (S.tf === '720' || S.tf === '60')) {
+    const t = sb.trades[sb.trades.length - 1], now = a.last.t, recentT = S.tf === '60' ? 48 * 3600 : 10 * 86400;
+    if (S.tf === '720') { const sw = sb.active ? sb.active.sweep : sb.open ? sb.open.sweep : null; if (sw) m.push({ time: sw.t + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'sweep' }); }
+    if (t && (sb.open === t || now - (t.xt || now) < recentT)) {
+      m.push({ time: (S.tf === '60' ? t.et : Math.floor(t.et / 43200) * 43200) + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'SB long' });
+      if (t.xi != null && S.tf === '60') m.push({ time: t.xt + TZ, position: 'aboveBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
     }
   }
   m.sort((x, y) => x.time - y.time);
@@ -357,7 +366,7 @@ function drawZones() {
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, H); ctx.clip();
   if (S.layers.sr) for (const l of A.sr) { const pad = (l.hi - l.lo) < l.price * 0.002 ? l.price * 0.001 : 0; const sup = l.type === 'support'; rect(l.first, l.hi + pad, l.lo - pad, sup ? 'rgba(31,191,117,.12)' : 'rgba(240,71,90,.12)', sup ? 'rgba(31,191,117,.7)' : 'rgba(240,71,90,.7)', `${sup ? 'Support' : 'Rezistence'} ${l.touches}×`); }
   if (S.layers.ob) for (const o of A.obs) rect(o.i, o.top, o.bot, o.side === 'long' ? 'rgba(0,200,200,.12)' : 'rgba(255,140,40,.12)', o.side === 'long' ? 'rgba(0,200,200,.7)' : 'rgba(255,140,40,.7)', o.side === 'long' ? 'OB ↑' : 'OB ↓');
-  if (S.layers.struct) for (const e of A.struct.events) {
+  if (S.layers.struct) for (const e of A.struct.events.slice(-3)) {
     const x0 = X(e.from), x1 = X(e.i), y = Y(e.price);
     if (x0 == null || x1 == null || y == null || x1 < 0) continue;
     const col = e.dir === 'up' ? '#1fbf75' : '#f0475a';
@@ -541,13 +550,17 @@ function calc() {
 
 // ---------------------------------------------------------------- přepínače grafu
 $('tfs').innerHTML = TFS.map(([v, n]) => `<button data-tf="${v}">${n}</button>`).join('');
-$('layers').innerHTML = LAYERS.map(([v, n]) => `<button data-l="${v}">${n}</button>`).join('');
+$('layers').innerHTML = LAYERS.map(([v, n]) => `<label class="lyr"><input type="checkbox" data-l="${v}"> ${n}</label>`).join('');
+$('bLayers').addEventListener('click', e => { e.stopPropagation(); $('layers').classList.toggle('show'); });
+document.addEventListener('click', e => { if (!e.target.closest('#layers') && e.target.id !== 'bLayers') $('layers').classList.remove('show'); });
 function syncButtons() {
   document.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === S.tf));
-  document.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('on', !!S.layers[b.dataset.l]));
+  document.querySelectorAll('[data-l]').forEach(b => { b.checked = !!S.layers[b.dataset.l]; });
+  const nOn = LAYERS.filter(([v]) => S.layers[v]).length;
+  $('bLayers').textContent = `Vrstvy (${nOn}) ▾`;
 }
 $('tfs').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { S.tf = b.dataset.tf; store.set('tf', S.tf); syncButtons(); show(); } });
-$('layers').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { S.layers[b.dataset.l] = !S.layers[b.dataset.l]; store.set('layers2', S.layers); syncButtons(); if (A) { setData(A); renderCards(A); } } });
+$('layers').addEventListener('change', e => { const b = e.target.closest('[data-l]'); if (b) { S.layers[b.dataset.l] = !S.layers[b.dataset.l]; store.set('layers2', S.layers); syncButtons(); if (A) { setData(A); renderCards(A); } } });
 
 // ---------------------------------------------------------------- živý graf (WebSocket Bybit)
 // Při otevřeném grafu přichází každá změna poslední svíčky. Po zavření svíčky se signály přepočítají.
