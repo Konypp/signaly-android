@@ -241,6 +241,67 @@
     return { events: ev.slice(-max), trend };
   }
 
+  // ------------------------------------------------------------ strategie 3: sweep 12h + structure break 1h
+  // Sweep: uzavřená 12h svíčka má low pod posledním potvrzeným 12h swing low (pivot ±w12),
+  // ale close zpět nad ním. Pak do `window` hodin: 1h close nad posledním potvrzeným 1h swing high
+  // (pivot ±w1), který vznikl od začátku sweep svíčky = vstup LONG na close. Stop = low sweep svíčky,
+  // cíl = rr násobek rizika, časový limit `hold` hodin. Když 1h close spadne pod low sweepu, setup padá.
+  const SB = { w12: 3, w1: 3, window: 24, rr: 2, hold: 72 };
+  function sweeps12(k12, w12 = SB.w12) {
+    const { ls } = pivots(k12, w12);
+    const out = [];
+    let li = 0, lo = null;
+    for (let i = 0; i < k12.length; i++) {
+      while (li < ls.length && ls[li].i + w12 <= i) { lo = { ...ls[li] }; li++; }
+      if (lo && !lo.used && k12[i].l < lo.p && k12[i].c > lo.p) {
+        out.push({ i, t: k12[i].t, tClose: k12[i].t + 43200, low: k12[i].l, level: lo.p, pivotI: lo.i });
+        lo.used = true;
+      }
+    }
+    return out;
+  }
+  function sweepBos(k12, k1, o = {}) {
+    const P = { ...SB, ...o };
+    const sw = sweeps12(k12, P.w12);
+    const { hs } = pivots(k1, P.w1);
+    const idxAt = t => { let lo = 0, hi = k1.length; while (lo < hi) { const m = (lo + hi) >> 1; if (k1[m].t < t) lo = m + 1; else hi = m; } return lo; };
+    const trades = [];
+    let busyUntil = -1, active = null, open = null;
+    for (const s of sw) {
+      const j0 = idxAt(s.tClose), jStart = idxAt(s.t);
+      if (j0 >= k1.length) { active = { sweep: s, ref: null }; continue; }
+      if (j0 <= busyUntil) continue;
+      let entry = null, ref = null, broken = false;
+      for (let j = j0; j < Math.min(j0 + P.window, k1.length); j++) {
+        if (k1[j].c < s.low) { broken = true; break; }
+        ref = null;
+        for (let h = hs.length - 1; h >= 0; h--) { const pv = hs[h]; if (pv.i + P.w1 > j) continue; if (pv.i < jStart) break; ref = pv; break; }
+        if (ref && k1[j].c > ref.p) { entry = j; break; }
+      }
+      if (entry === null) {
+        if (!broken && j0 + P.window > k1.length) active = { sweep: s, ref, expires: s.tClose + P.window * 3600 };
+        continue;
+      }
+      const epx = k1[entry].c, stop = s.low, risk = epx - stop;
+      if (risk <= 0) continue;
+      const target = epx + P.rr * risk;
+      const tr = { sweep: s, ei: entry, et: k1[entry].t, epx, stop, target, ref: ref.p };
+      for (let j = entry + 1; j < Math.min(entry + 1 + P.hold, k1.length); j++) {
+        if (k1[j].l <= stop) { tr.xi = j; tr.xpx = Math.min(stop, k1[j].o); tr.why = 'stop'; break; }
+        if (k1[j].h >= target) { tr.xi = j; tr.xpx = Math.max(target, k1[j].o); tr.why = 'cíl'; break; }
+      }
+      if (tr.xi == null) {
+        if (entry + P.hold >= k1.length) { open = tr; trades.push(tr); busyUntil = k1.length; continue; }
+        tr.xi = entry + P.hold; tr.xpx = k1[tr.xi].c; tr.why = 'čas';
+      }
+      tr.ret = tr.xpx / tr.epx - 1; tr.xt = k1[tr.xi].t;
+      trades.push(tr); busyUntil = tr.xi;
+      active = null;
+    }
+    if (active && active.expires && active.expires < k1[k1.length - 1].t) active = null;
+    return { sweeps: sw, trades, active, open };
+  }
+
   // Jen nejbližší zóny k ceně: pod cenou býčí, nad cenou medvědí.
   function nearest(zones, price, perSide) {
     const mid = z => (z.top + z.bot) / 2;
@@ -308,6 +369,6 @@
     return { qty, notional, risk, lev: notional / capital, stopPct: Math.abs(entry - stop) / entry * 100 };
   }
 
-  const api = { structure, nearest, ema, rsi, atr, donchian, donchianSignals, fvgList, fvgTrades, pivots, srLevels, openFvgs, orderBlocks, analyze, fmt, positionSize, WAIT, RR, MAX_HOLD };
+  const api = { sweeps12, sweepBos, SB, structure, nearest, ema, rsi, atr, donchian, donchianSignals, fvgList, fvgTrades, pivots, srLevels, openFvgs, orderBlocks, analyze, fmt, positionSize, WAIT, RR, MAX_HOLD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -144,7 +144,74 @@ public final class Signals {
         return out;
     }
 
-    static String fmt(double p) {
+    // ----------------------------------------------------------- sweep 12h + BOS 1h (stejně jako sweepBos v logic.js)
+    public static final class SbTrade { public long sweepT, et; public int ei, xi = -1; public double sweepLow, level, epx, stop, target, ref, xpx; }
+
+    static List<int[]> pivotsLow(List<K> k, int w) { return pivotList(k, w, false); }
+    static List<int[]> pivotsHigh(List<K> k, int w) { return pivotList(k, w, true); }
+    private static List<int[]> pivotList(List<K> k, int w, boolean high) {
+        List<int[]> out = new ArrayList<>();
+        for (int i = w; i < k.size() - w; i++) {
+            boolean ok = true;
+            for (int j = i - w; j <= i + w && ok; j++) {
+                if (j == i) continue;
+                if (high ? k.get(j).h >= k.get(i).h : k.get(j).l <= k.get(i).l) ok = false;
+            }
+            if (ok) out.add(new int[]{i});
+        }
+        return out;
+    }
+
+    /** Obchody strategie; k12 a k1 jen uzavřené svíčky. */
+    public static List<SbTrade> sweepBos(List<K> k12, List<K> k1) {
+        final int w12 = 3, w1 = 3, window = 24, hold = 72; final double rr = 2;
+        List<int[]> ls = pivotsLow(k12, w12), hs = pivotsHigh(k1, w1);
+        List<SbTrade> trades = new ArrayList<>();
+        int li = 0, loI = -1; boolean loUsed = false;
+        int busyUntil = -1;
+        for (int i = 0; i < k12.size(); i++) {
+            while (li < ls.size() && ls.get(li)[0] + w12 <= i) { loI = ls.get(li)[0]; loUsed = false; li++; }
+            if (loI < 0 || loUsed) continue;
+            double lvl = k12.get(loI).l;
+            K c12 = k12.get(i);
+            if (!(c12.l < lvl && c12.c > lvl)) continue;
+            loUsed = true;
+            long tClose = c12.t + 43200;
+            int j0 = idxAt(k1, tClose), jStart = idxAt(k1, c12.t);
+            if (j0 >= k1.size() || j0 <= busyUntil) continue;
+            int entry = -1; double ref = 0;
+            for (int j = j0; j < Math.min(j0 + window, k1.size()); j++) {
+                if (k1.get(j).c < c12.l) break;
+                int refI = -1;
+                for (int h = hs.size() - 1; h >= 0; h--) { int pi = hs.get(h)[0]; if (pi + w1 > j) continue; if (pi < jStart) break; refI = pi; break; }
+                if (refI >= 0 && k1.get(j).c > k1.get(refI).h) { entry = j; ref = k1.get(refI).h; break; }
+            }
+            if (entry < 0) continue;
+            double epx = k1.get(entry).c, stop = c12.l, risk = epx - stop;
+            if (risk <= 0) continue;
+            SbTrade t = new SbTrade();
+            t.sweepT = c12.t; t.sweepLow = c12.l; t.level = lvl; t.ei = entry; t.et = k1.get(entry).t; t.epx = epx; t.stop = stop; t.target = epx + rr * risk; t.ref = ref;
+            for (int j = entry + 1; j < Math.min(entry + 1 + hold, k1.size()); j++) {
+                K c = k1.get(j);
+                if (c.l <= stop) { t.xi = j; t.xpx = Math.min(stop, c.o); break; }
+                if (c.h >= t.target) { t.xi = j; t.xpx = Math.max(t.target, c.o); break; }
+            }
+            if (t.xi < 0) {
+                if (entry + hold >= k1.size()) { trades.add(t); busyUntil = k1.size(); continue; }
+                t.xi = entry + hold; t.xpx = k1.get(t.xi).c;
+            }
+            trades.add(t); busyUntil = t.xi;
+        }
+        return trades;
+    }
+
+    static int idxAt(List<K> k, long t) {
+        int lo = 0, hi = k.size();
+        while (lo < hi) { int m = (lo + hi) >>> 1; if (k.get(m).t < t) lo = m + 1; else hi = m; }
+        return lo;
+    }
+
+        static String fmt(double p) {
         int d = p >= 1000 ? 1 : p >= 10 ? 2 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8;
         return String.format(Locale.ROOT, "%." + d + "f", p).replace('.', ',');
     }

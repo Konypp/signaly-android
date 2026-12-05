@@ -111,6 +111,37 @@ public final class Scanner {
                         Thread.sleep(120);
                     }
                 }
+                // sweep 12h + BOS 1h: upozornění na vstup long na poslední uzavřené 1h svíčce
+                if (cfg.optBoolean("sb", true)) {
+                    for (int w = 0; w < watch.length(); w++) {
+                        JSONObject it = watch.getJSONObject(w);
+                        if (!it.optBoolean("alerts", true)) continue;
+                        String cat = it.getString("cat"), sym = it.getString("sym");
+                        try {
+                            List<Signals.K> k12 = klines(cat, sym, "720", 200), k1 = klines(cat, sym, "60", 300);
+                            k12 = k12.subList(0, k12.size() - 1); k1 = k1.subList(0, k1.size() - 1);
+                            List<Signals.SbTrade> tr = Signals.sweepBos(k12, k1);
+                            Signals.SbTrade t = tr.isEmpty() ? null : tr.get(tr.size() - 1);
+                            if (t != null && t.ei == k1.size() - 1) {
+                                String key = cat + "|" + sym + "|60|sb-long-entry|" + t.et;
+                                if (!seen.has(key)) {
+                                    seen.put(key, now);
+                                    if (!first) {
+                                        String text = sym + " 1h: LONG po sweepu 12h low (" + Signals.fmt(t.sweepLow) + ") a průrazu 1h struktury nad " + Signals.fmt(t.ref)
+                                                + ". Vstup " + Signals.fmt(t.epx) + ", stop " + Signals.fmt(t.stop) + ", cíl " + Signals.fmt(t.target);
+                                        JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", false)
+                                                .put("cat", cat).put("sym", sym).put("tf", "60");
+                                        JSONArray nl = new JSONArray().put(e);
+                                        for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
+                                        log = nl;
+                                        newPairs.add(sym); newCount++;
+                                    }
+                                }
+                            }
+                        } catch (Exception ex) { errors++; lastError = ex.getMessage(); }
+                        Thread.sleep(120);
+                    }
+                }
                 // vlastní alarmy na cenu: 5min svíčky od okamžiku nastavení
                 JSONArray alarms = cfg.optJSONArray("alarms");
                 JSONObject done = new JSONObject(p.getString("alarmsDone", "{}"));
