@@ -20,21 +20,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
-      # Stejný ladicí podpisový klíč pro všechna sestavení, aby šly nové verze
-      # nainstalovat přes starou (pokud není nastavené tajemství SIGNING_KEYSTORE).
+      # Stálý podpisový klíč uložený v cache Actions, aby šly nové verze nainstalovat
+      # přes starou. Tajemství SIGNING_KEYSTORE + KEYSTORE_PASSWORD, pokud jsou, mají přednost.
       - name: Podpisový klíč z cache
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: signaly-debug-keystore-v1
+          path: ~/signaly-key
+          key: signaly-keystore-v1
+      - name: Vytvořit podpisový klíč, pokud chybí
+        run: |
+          mkdir -p ~/signaly-key
+          if [ ! -f ~/signaly-key/signaly.jks ]; then
+            keytool -genkeypair -keystore ~/signaly-key/signaly.jks -storetype PKCS12 -alias signaly \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Signaly"
+          fi
       - name: Sestavit
         env:
           SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$SIGNING_KEYSTORE" ]; then
             echo "$SIGNING_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks" KEYSTORE_PASSWORD="$SECRET_PASSWORD"
+          else
+            export KEYSTORE_PATH="$HOME/signaly-key/signaly.jks" KEYSTORE_PASSWORD=android
           fi
           gradle --no-daemon --stacktrace assembleRelease
       - name: Přejmenovat APK
