@@ -340,7 +340,7 @@ function drawZones() {
     if (label) { ctx.fillStyle = stroke || '#aab3bf'; ctx.textAlign = 'right'; ctx.fillText(label, right - 4, y0 + Math.min(h, 12) - 2); }
   };
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, H); ctx.clip();
-  if (S.layers.sr) for (const l of A.sr) { const pad = (l.hi - l.lo) < l.price * 0.002 ? l.price * 0.001 : 0; rect(l.first, l.hi + pad, l.lo - pad, 'rgba(76,141,255,.10)', 'rgba(76,141,255,.55)', `${l.type === 'support' ? 'S' : 'R'} ${l.touches}×`); }
+  if (S.layers.sr) for (const l of A.sr) { const pad = (l.hi - l.lo) < l.price * 0.002 ? l.price * 0.001 : 0; const sup = l.type === 'support'; rect(l.first, l.hi + pad, l.lo - pad, sup ? 'rgba(31,191,117,.12)' : 'rgba(240,71,90,.12)', sup ? 'rgba(31,191,117,.7)' : 'rgba(240,71,90,.7)', `${sup ? 'Support' : 'Rezistence'} ${l.touches}×`); }
   if (S.layers.ob) for (const o of A.obs) rect(o.i, o.top, o.bot, o.side === 'long' ? 'rgba(0,200,200,.12)' : 'rgba(255,140,40,.12)', o.side === 'long' ? 'rgba(0,200,200,.7)' : 'rgba(255,140,40,.7)', o.side === 'long' ? 'OB ↑' : 'OB ↓');
   if (S.layers.struct) for (const e of A.struct.events) {
     const x0 = X(e.from), x1 = X(e.i), y = Y(e.price);
@@ -482,8 +482,8 @@ function renderCards(a) {
     + donCard(a, 'long') + fvgCard(a, 'long')
     + (showShorts() ? donCard(a, 'short') + fvgCard(a, 'short') : '')
     + `<div class="card"><h3>Zóny a kontext <span class="badge vis">jen vizuální</span></h3><p>${ctxRow}</p>
-    <p class="small">S/R (modře, počet dotyků), zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky a nevyplněné FVG jsou orientační. Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
-    ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td>${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`;
+    <p class="small">Supporty (zeleně) a rezistence (červeně) s počtem dotyků, zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky a nevyplněné FVG jsou orientační. Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
+    ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td class="${l.type === 'support' ? 'up' : 'dn'}">${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`;
   const f = a.fvgLong.open || a.fvgLong.pending || (showShorts() && (a.fvgShort.open || a.fvgShort.pending));
   const lo20 = Math.min(...a.k.slice(-20).map(x => x.l)), hi55 = Math.max(...a.k.slice(-55).map(x => x.h));
   if (f) { $('cEntry').value = +(f.epx ?? f.entry).toPrecision(6); $('cStop').value = +f.stop.toPrecision(6); }
