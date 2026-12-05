@@ -528,7 +528,7 @@ function donCard(a, side) {
   const body = inPos
     ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>`
     : `<div class="state">Mimo trh, čekat</div><p>${Lg ? (spot ? 'Koupit' : 'Long') : 'Short'}, až se svíčka zavře ${Lg ? 'nad' : 'pod'} <b>${fmt(Lg ? hi55 : lo55)}</b> (${pct(Lg ? hi55 : lo55, last)} od ceny). Stop/výstup: close ${Lg ? 'pod' : 'nad'} 20svíčkovým ${Lg ? 'minimem' : 'maximem'}.</p>`;
-  return `<div class="card"><h3>Donchian 55/20 ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
+  return `<div class="card"><h3>${hzTag(hzOf(S.tf))} Donchian 55/20 ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
     ${Lg ? `<p class="small">${BT.don}</p>` : ''}<p class="small">Na tomto páru a rámci od ${dstr(k[0].t)}: ${hist(st.don.r, st.don.n)}.</p></div>`;
 }
 function fvgCard(a, side) {
@@ -537,7 +537,7 @@ function fvgCard(a, side) {
   if (f.open) body = `<div class="state ${Lg ? 'up' : 'dn'}">V obchodu ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[f.open.ei].t)}</div><p>Vstup ${fmt(f.open.epx)}, stop <b>${fmt(f.open.stop)}</b>, cíl <b>${fmt(f.open.target)}</b>. Zavřít nejpozději ${f.open.expiresI - i} svíček od teď.</p>`;
   else if (f.pending) body = `<div class="state" style="color:var(--warn)">Limit ${Lg ? 'buy' : 'sell'} ${fmt(f.pending.entry)}</div><p>Stop <b>${fmt(f.pending.stop)}</b>, cíl <b>${fmt(f.pending.target)}</b>. Platí ještě ${f.pending.expiresI - i} svíček.</p>`;
   const recent = f.trades.filter(t => t.xi != null).slice(-3).reverse().map(t => `<tr><td>${dstr(k[t.ei].t)} → ${t.why}</td><td class="${t.ret > 0 ? 'up' : 'dn'}">${num(t.ret * 100)} %</td></tr>`).join('');
-  return `<div class="card"><h3>FVG pullback ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
+  return `<div class="card"><h3>${hzTag(hzOf(S.tf))} FVG pullback ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
     ${recent ? `<table>${recent}</table>` : ''}${Lg ? `<p class="small">${BT.fvg}</p>` : ''}<p class="small">Na tomto páru a rámci: ${hist(st.fvg.r, st.fvg.n)}, úspěšnost ${num(st.fvg.win * 100, 0)} %.</p></div>`;
 }
 async function sbData(cat, sym) {
@@ -546,7 +546,7 @@ async function sbData(cat, sym) {
 }
 function sbCard(d) {
   if (!S.sb) return '';
-  if (!d) return '<div class="card"><h3>Sweep 12h → BOS 1h</h3><p class="small">Data se nepodařilo načíst.</p></div>';
+  if (!d) return '<div class="card"><h3>' + hzTag('m') + ' Sweep 12h → BOS 1h</h3><p class="small">Data se nepodařilo načíst.</p></div>';
   const r = d.r, now = d.k1[d.k1.length - 1];
   let body = '<div class="state">Čeká se na sweep 12h low</div><p>Hlídá se, kdy 12h svíčka podjede poslední 12h swing low a zavře zpět nad ním.</p>';
   if (r.open) body = `<div class="state up">V obchodu LONG od ${dstr(r.open.et, true)}</div><p>Vstup ${fmt(r.open.epx)}, stop <b>${fmt(r.open.stop)}</b>, cíl <b>${fmt(r.open.target)}</b> (2R). Časový limit 72 h.</p>`;
@@ -559,7 +559,7 @@ function sbCard(d) {
   const recent = done.slice(-3).reverse().map(t => `<tr><td>${dstr(t.et, true)} → ${t.why}</td><td class="${t.ret > 0 ? 'up' : 'dn'}">${num(t.ret * 100)} %</td></tr>`).join('');
   const days = Math.round((now.t - d.k1[0].t) / 86400);
   const R = done.length ? done.reduce((x, t) => x + (t.xpx - t.epx) / (t.epx - t.stop), 0) / done.length : 0;
-  return `<div class="card"><h3>Sweep 12h → BOS 1h <span class="badge nt">bez výhody v backtestu</span></h3>${body}
+  return `<div class="card"><h3>${hzTag('m')} Sweep 12h → BOS 1h <span class="badge nt">bez výhody v backtestu</span></h3>${body}
     ${recent ? `<table>${recent}</table>` : ''}
     <p class="small">Backtest BTC 1h 2017–2026 (Bitstamp, 0,1 % na stranu): 146 obchodů, úspěšnost 41 %, průměr −0,03 R, celým kapitálem −6 % ročně, max. propad −51 %. Ve 27 variantách nastavení (swing, okno, cíl) průměr od −0,20 do +0,13 R, tedy kolem nuly.</p>
     <p class="small">Na tomto páru za posledních ${days} dní: ${done.length} obchodů${done.length ? `, průměr ${num(R, 2)} R` : ''}.</p></div>`;
