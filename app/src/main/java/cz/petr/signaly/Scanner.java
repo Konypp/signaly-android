@@ -78,7 +78,8 @@ public final class Scanner {
                 JSONObject seen = new JSONObject(p.getString("seen", "{}"));
                 JSONArray log = new JSONArray(p.getString("log", "[]"));
                 boolean first = !p.contains("seen");
-                java.util.LinkedHashSet<String> newPairs = new java.util.LinkedHashSet<>();
+                java.util.Map<String, java.util.LinkedHashSet<String>> newPairs = new java.util.LinkedHashMap<>();
+                for (String h : new String[]{"s", "m", "l"}) newPairs.put(h, new java.util.LinkedHashSet<>());
                 int newCount = 0; // první běh: jen zapamatovat, neposílat staré signály
                 long now = System.currentTimeMillis();
                 int errors = 0;
@@ -97,11 +98,11 @@ public final class Scanner {
                                 if (first) continue;
                                 String text = sym + " " + tfName(tf) + ": " + (cat.equals("spot") ? spotText(a.title) : a.title);
                                 JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", a.tested)
-                                        .put("cat", cat).put("sym", sym).put("tf", tf);
+                                        .put("cat", cat).put("sym", sym).put("tf", tf).put("h", horizon(tf));
                                 JSONArray nl = new JSONArray().put(e);
                                 for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                 log = nl;
-                                newPairs.add(sym);
+                                newPairs.get(horizon(tf)).add(sym);
                                 newCount++;
                             }
                         } catch (Exception ex) {
@@ -130,11 +131,11 @@ public final class Scanner {
                                         String text = sym + " 1h: " + (cat.equals("spot") ? "KOUPIT" : "LONG") + " po sweepu 12h low (" + Signals.fmt(t.sweepLow) + ") a průrazu 1h struktury nad " + Signals.fmt(t.ref)
                                                 + ". Vstup " + Signals.fmt(t.epx) + ", stop " + Signals.fmt(t.stop) + ", cíl " + Signals.fmt(t.target);
                                         JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", false)
-                                                .put("cat", cat).put("sym", sym).put("tf", "60");
+                                                .put("cat", cat).put("sym", sym).put("tf", "60").put("h", "m");
                                         JSONArray nl = new JSONArray().put(e);
                                         for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                         log = nl;
-                                        newPairs.add(sym); newCount++;
+                                        newPairs.get("m").add(sym); newCount++;
                                     }
                                 }
                             }
@@ -163,7 +164,7 @@ public final class Scanner {
                         String text = sym + ": cena " + (above ? "nad " : "pod ") + Signals.fmt(price) + " (teď " + Signals.fmt(k.get(k.size() - 1).c) + ")"
                                 + (note.isEmpty() ? "" : " · " + note);
                         JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", true)
-                                .put("cat", cat).put("sym", sym).put("tf", "D");
+                                .put("cat", cat).put("sym", sym).put("tf", "D").put("h", "a");
                         JSONArray nl = new JSONArray().put(e);
                         for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                         log = nl;
@@ -180,7 +181,13 @@ public final class Scanner {
                     int unread = p.getInt("unread", 0) + newCount;
                     p.edit().putInt("unread", unread).apply();
                     StringBuilder sb = new StringBuilder();
-                    for (String sp : newPairs) { if (sb.length() > 0) sb.append(", "); sb.append(sp); }
+                    String[][] names = {{"s", "Scalp"}, {"m", "Mid term"}, {"l", "Long term"}};
+                    for (String[] hn : names) {
+                        java.util.LinkedHashSet<String> ps = newPairs.get(hn[0]);
+                        if (ps.isEmpty()) continue;
+                        if (sb.length() > 0) sb.append(" · ");
+                        sb.append(hn[1]).append(": ").append(android.text.TextUtils.join(", ", ps));
+                    }
                     notify(ctx, CHANNEL, SUMMARY_ID, "Nové signály: " + unread, sb + ". Podrobnosti v aplikaci.", null, null, null, true);
                 }
                 for (Iterator<String> i = seen.keys(); i.hasNext(); ) {
@@ -200,6 +207,15 @@ public final class Scanner {
         return t.replace("KOUPIT / LONG", "KOUPIT").replace("PRODAT / zavřít long", "PRODAT")
                 .replace("LONG vstup na FVG za", "KOUPENO na FVG za").replace("FVG long uzavřen", "PRODAT: FVG obchod uzavřen")
                 .replace("limit buy", "limitní nákup");
+    }
+
+    /** Horizont obchodu: s = scalp (15m, 1h), m = mid term (4h, 12h), l = long term (1D, 1T). */
+    static String horizon(String tf) {
+        switch (tf) {
+            case "15": case "60": return "s";
+            case "240": case "720": return "m";
+            default: return "l";
+        }
     }
 
         static String tfName(String tf) {

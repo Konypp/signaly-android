@@ -36,6 +36,11 @@ const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['720', '12h'], ['D', '
 const TF_NAME = Object.fromEntries(TFS);
 const LAYERS = [['sig', 'Signály'], ['struct', 'Struktura'], ['sr', 'S/R'], ['ema200', 'EMA 200'], ['ema', 'EMA 20/50'], ['don', 'Donchian'], ['fvg', 'FVG'], ['ob', 'OB'], ['rsi', 'RSI']];
 const key = w => w.cat + '|' + w.sym;
+// horizont obchodu podle časového rámce: scalp (hodiny), mid term (dny), long term (týdny+)
+const HZ = { s: 'Scalp', m: 'Mid term', l: 'Long term' };
+const hzOf = tf => (tf === '15' || tf === '60') ? 's' : (tf === '240' || tf === '720') ? 'm' : 'l';
+let logF = store.get('logF', 'all');
+const hzTag = h => `<span class="hzt h-${h}">${HZ[h]}</span>`;
 const BELL_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>';
 const BELL_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16zM10 20.5h4M4 4l16 16"/></svg>';
 function saveWatch() {
@@ -134,13 +139,14 @@ function renderPairs() {
       const missing = known && !t ? `<span class="chip dn">na Bybitu není jako ${CAT[cat].toLowerCase()}</span>` : '';
       const nAl = S.alarms.filter(a => !a.done && a.cat === cat && a.sym === w.sym).length;
       const ch = t ? +t.price24hPcnt * 100 : null;
-      const chips = s ? [
+      const chipsD = s ? [
         s.donL ? `<span class="chip up">${cat === 'spot' ? 'trend: držet' : 'trend long'}</span>` : '', s.donS ? '<span class="chip dn">trend short</span>' : '',
         s.fvgL ? `<span class="chip ${s.fvgL === 'open' ? 'up' : 'wt'}">${cat === 'spot' ? (s.fvgL === 'open' ? 'FVG koupeno' : 'FVG limitní nákup') : 'FVG long ' + (s.fvgL === 'open' ? 'v obchodu' : 'limit')}</span>` : '',
         s.fvgS ? `<span class="chip ${s.fvgS === 'open' ? 'dn' : 'wt'}">FVG short ${s.fvgS === 'open' ? 'v obchodu' : 'limit'}</span>` : '',
-        s.sb ? `<span class="chip ${s.sb === 'open' ? 'up' : 'wt'}">${s.sb === 'open' ? (cat === 'spot' ? 'SB koupeno' : 'SB v obchodu') : 'sweep 12h, čeká BOS'}</span>` : '',
-        !s.donL && !s.donS && !s.fvgL && !s.fvgS && !s.sb ? '<span class="chip">bez signálu</span>' : '',
       ].join('') : '';
+      const chipSb = s && s.sb ? `<span class="chip ${s.sb === 'open' ? 'up' : 'wt'}">${s.sb === 'open' ? (cat === 'spot' ? 'SB koupeno' : 'SB v obchodu') : 'sweep 12h, čeká BOS'}</span>` : '';
+      const chips = !s ? '' : (chipsD ? '<span class="hzt h-l mini">LT</span>' + chipsD : '') + (chipSb ? '<span class="hzt h-m mini">MT</span>' + chipSb : '')
+        || '<span class="chip">bez signálu</span>';
       return `<div class="row" data-k="${esc(key(w))}"><b>${esc(w.sym)}</b>
         <span class="px">${t ? fmt(+t.lastPrice) : '…'}${ch != null ? `<small class="${ch >= 0 ? 'up' : 'dn'}">${ch >= 0 ? '+' : ''}${num(ch, 2)} %</small>` : ''}</span>
         <button class="bell ${w.alerts ? 'on' : ''}" data-bell="${esc(key(w))}" aria-label="Upozornění ${esc(w.sym)}">${w.alerts ? BELL_ON : BELL_OFF}</button>
@@ -656,7 +662,7 @@ async function show() {
   const id = ++showId, sel = S.sel;
   if (window._alSel !== key(sel)) { window._alSel = key(sel); $('alPrice').value = ''; }
   renderAlarmBox();
-  $('sym').textContent = sel.sym; $('catBadge').textContent = CAT[sel.cat] + ' · ' + TF_NAME[S.tf];
+  $('sym').textContent = sel.sym; $('catBadge').textContent = CAT[sel.cat] + ' · ' + TF_NAME[S.tf] + ' · ' + HZ[hzOf(S.tf)];
   try {
     const k = await klines(sel.cat, sel.sym, S.tf);
     if (id !== showId) return;
@@ -668,7 +674,11 @@ async function show() {
     A = L.analyze(k); A.key = key(sel) + S.tf; A.sb = sbd;
     setData(A); renderCards(A); renderAlarmBox();
     $('livePx').textContent = fmt(A.last.c); $('livePx').className = 'livePx ' + (A.last.c >= A.last.o ? 'up' : 'dn');
-    if (first) { const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - 90, to: k.length + 5 }); fit(); setTimeout(fit, 80); }
+    if (first) {
+      // nový pár / timeframe: zapnout znovu automatické měřítko ceny (po ručním posunu osy zůstávalo vypnuté)
+      chart.priceScale('right').applyOptions({ autoScale: true }); rsiChart.priceScale('right').applyOptions({ autoScale: true });
+      const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - 90, to: k.length + 5 }); fit(); setTimeout(fit, 80);
+    }
     liveSub();
   } catch (e) { if (id === showId) { netErr(e); $('cards').innerHTML = `<p class="dn">${esc(e.message || e)}</p>`; } }
 }
@@ -795,7 +805,7 @@ function browserAlerts(w, tf, a) {
     if (seen[k0]) continue;
     seen[k0] = Date.now(); store.set('seen', seen);
     const text = `${w.sym} ${TF_NAME[tf]}: ${w.cat === 'spot' ? spotAlert(al.title) : al.title}`;
-    blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf }); blog = blog.slice(0, 100); store.set('log', blog);
+    blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf, h: hzOf(tf) }); blog = blog.slice(0, 100); store.set('log', blog);
     browserNew.add(w.sym);
   }
 }
@@ -819,8 +829,15 @@ function renderAlerts() {
   syncAlarmsFromNative();
   const act = S.alarms.filter(a => !a.done), done = S.alarms.filter(a => a.done);
   $('allAlarms').innerHTML = S.alarms.length ? [...act, ...done].map(a => alarmItem(a, true)).join('') : '<p class="small">Žádné alarmy. Nastavíš je v detailu páru pod grafem.</p>';
-  $('log').innerHTML = log.length ? log.map(l => `<div class="it" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)}</time>${esc(l.text)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : '<p class="mute">Zatím žádné signály.</p>';
+  const isAlarm = l => l.h === 'a' || / cena (nad|pod) /.test(l.text);
+  for (const l of log) if (!l.h) l.h = isAlarm(l) ? 'a' : hzOf(l.tf);
+  const cnt = h => log.filter(l => h === 'all' || l.h === h).length;
+  $('logF').innerHTML = [['all', 'Vše'], ['s', 'Scalp'], ['m', 'Mid term'], ['l', 'Long term'], ['a', 'Alarmy']].map(([h, n]) => `<button data-h="${h}" class="${logF === h ? 'on' : ''}">${n} ${cnt(h)}</button>`).join('');
+  const shown = log.filter(l => logF === 'all' || l.h === logF);
+  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)}</time>${esc(l.text)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : '<p class="mute">Zatím žádné signály.</p>';
 }
+
+$('logF').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { logF = b.dataset.h; store.set('logF', logF); renderAlerts(); } });
 $('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
 document.querySelectorAll('.scanTf').forEach(c => c.addEventListener('change', () => { S.scanTfs = [...document.querySelectorAll('.scanTf:checked')].map(x => x.value); store.set('scanTfs', S.scanTfs); saveWatch(); }));
 $('cSb').addEventListener('change', () => { S.sb = $('cSb').checked; store.set('sb', S.sb); saveWatch(); });

@@ -33,6 +33,9 @@ nav button{border:0;border-radius:0;background:none;min-height:56px;color:var(--
 .row b{font-size:16px}.row .px{text-align:right;white-space:nowrap}.row .px small{display:block;font-size:13px}
 .row .chips{grid-column:1/3;display:flex;gap:4px;flex-wrap:wrap}
 .row .bell{grid-row:1/3;grid-column:3;border:0;background:none;color:#4a5462;min-height:44px;padding:0;display:grid;place-items:center}.row .bell.on{color:var(--warn);background:none}
+.hz{margin:12px 0 2px}.hzt{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px}
+.h-s{background:#3b1f3d;color:#f29bf5}.h-m{background:#1d2c45;color:#8fb6ff}.h-l{background:#123a29;color:#5fe0a1}
+#logF{margin:0 0 8px}.hzt.mini{font-size:10px;padding:1px 5px}
 .chip{font-size:11px;padding:1px 7px;border-radius:99px;background:#222a35;color:var(--mute);white-space:nowrap}
 .chip.up{background:#123a29;color:#5fe0a1}.chip.dn{background:#3d1820;color:#ff8a97}.chip.wt{background:#3b2f0d;color:#ffcf5a}
 .up{color:var(--up)}.dn{color:var(--dn)}.mute{color:var(--mute)}
@@ -140,12 +143,17 @@ textarea{margin:8px 0;resize:vertical}
     <div class="card">
       <p id="scanInfo" class="small"></p>
       <button id="bNotif" class="pri" style="width:100%">Povolit upozornění</button>
-      <h3 style="margin-top:12px">Časové rámce ke skenování</h3>
-      <label class="toggle"><input type="checkbox" class="scanTf" value="D"> denní (1D), backtestováno</label>
-      <label class="toggle"><input type="checkbox" class="scanTf" value="720"> 12 hodin</label>
-      <label class="toggle"><input type="checkbox" class="scanTf" value="240"> 4 hodiny</label>
+      <h3 style="margin-top:12px">Co hlídat</h3>
+      <div class="hz"><span class="hzt h-s">Scalp</span> <span class="small">obchody na hodiny, netestováno, poplatky ukrojí nejvíc</span></div>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="15"> 15 minut</label>
       <label class="toggle"><input type="checkbox" class="scanTf" value="60"> 1 hodina</label>
+      <div class="hz"><span class="hzt h-m">Mid term</span> <span class="small">obchody na dny</span></div>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="240"> 4 hodiny</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="720"> 12 hodin</label>
       <label class="toggle"><input type="checkbox" id="cSb"> sweep 12h → BOS 1h (vstup long, v backtestu bez výhody)</label>
+      <div class="hz"><span class="hzt h-l">Long term</span> <span class="small">obchody na týdny až měsíce</span></div>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="D"> denní (1D), backtestováno</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="W"> týdenní (1T)</label>
       <label class="toggle"><input type="checkbox" id="cShorts"> short signály u perpů (netestované)</label>
       <p class="small">Na nové signály přijde jedno souhrnné upozornění, podrobnosti jsou v Historii. Cenové alarmy chodí zvlášť, každý samostatně. V nastavení Androidu je jde ztlumit nebo vypnout odděleně.</p>
       <p class="small">Spot páry dostávají jen signály ke koupi a prodeji. Perpy i long a short. Signál se počítá jen z uzavřené svíčky.</p>
@@ -153,6 +161,7 @@ textarea{margin:8px 0;resize:vertical}
     <h2>Moje alarmy</h2>
     <div id="allAlarms" class="card"></div>
     <h2>Historie</h2>
+    <div class="bar" id="logF"></div>
     <div id="log" class="card"></div>
     <h2>Aplikace</h2>
     <div class="card">
