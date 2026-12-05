@@ -89,16 +89,17 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/index.html");
         ScanJob.schedule(this);
         if (Build.VERSION.SDK_INT >= 33 && !Scanner.canNotify(this)) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-        if (getIntent() != null && getIntent().hasExtra("sym")) pendingOpen = getIntent();
+        if (getIntent() != null && (getIntent().hasExtra("sym") || getIntent().hasExtra("view"))) pendingOpen = getIntent();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent.hasExtra("sym")) { if (loaded) openFrom(intent); else pendingOpen = intent; }
+        if (intent.hasExtra("sym") || intent.hasExtra("view")) { if (loaded) openFrom(intent); else pendingOpen = intent; }
     }
 
     private void openFrom(Intent i) {
+        if (i.hasExtra("view")) { web.evaluateJavascript("window.openAlerts && openAlerts()", null); return; }
         String js = "window.openPair && openPair(" + JSONObject.quote(i.getStringExtra("cat")) + "," + JSONObject.quote(i.getStringExtra("sym"))
                 + "," + JSONObject.quote(i.getStringExtra("tf")) + ")";
         web.evaluateJavascript(js, null);
@@ -136,6 +137,9 @@ public class MainActivity extends Activity {
                         .put("alarmsDone", new JSONObject(p.getString("alarmsDone", "{}"))).toString();
             } catch (Exception e) { return "{}"; }
         }
+
+        @JavascriptInterface
+        public void clearUnread() { Scanner.clearSummary(MainActivity.this); }
 
         @JavascriptInterface
         public void copyText(String text) {

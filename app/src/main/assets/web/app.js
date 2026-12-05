@@ -99,11 +99,12 @@ function go(v) {
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('show', x.id === v));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'vChart') show();
-  if (v === 'vAlerts') renderAlerts();
+  if (v === 'vAlerts') { renderAlerts(); try { N && N.clearUnread && N.clearUnread(); } catch {} }
 }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
 $('bBack').addEventListener('click', () => go('vPairs'));
 window.goBack = () => { if ($('alSheet').classList.contains('show')) { closeSheet(); return true; } if (alMode) { setAlMode(false); return true; } if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
+window.openAlerts = () => go('vAlerts');
 window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf) S.tf = tf; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
 
 // ---------------------------------------------------------------- seznam párů
@@ -695,6 +696,7 @@ async function summarize() {
     }
     if (!N) for (const tf of S.scanTfs.filter(t => t !== 'D')) for (const w of S.watch) { try { browserAlerts(w, tf, L.analyze(await klines(w.cat, w.sym, tf))); } catch {} }
     store.set('summary', S.summary);
+    flushBrowserSummary();
     checkAlarmsBrowser();
   } finally { summarizing = false; }
 }
@@ -703,6 +705,12 @@ async function summarize() {
 // V Androidu hlídá signály aplikace na pozadí (Java). V prohlížeči jen otevřená stránka.
 const seen = store.get('seen', {});
 let blog = store.get('log', []);
+const browserNew = new Set();
+function flushBrowserSummary() {
+  if (!browserNew.size) return;
+  try { if (Notification.permission === 'granted') new Notification('Nové signály: ' + browserNew.size, { body: [...browserNew].join(', '), tag: 'signaly-summary' }); } catch {}
+  browserNew.clear();
+}
 function browserAlerts(w, tf, a) {
   if (!w.alerts || !S.scanTfs.includes(tf)) return;
   for (const al of a.alerts) {
@@ -712,7 +720,7 @@ function browserAlerts(w, tf, a) {
     seen[k0] = Date.now(); store.set('seen', seen);
     const text = `${w.sym} ${TF_NAME[tf]}: ${al.title}`;
     blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf }); blog = blog.slice(0, 100); store.set('log', blog);
-    try { if (Notification.permission === 'granted') new Notification('Signál ' + w.sym, { body: text }); } catch {}
+    browserNew.add(w.sym);
   }
 }
 function renderAlerts() {

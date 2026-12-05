@@ -24,7 +24,8 @@ import java.util.List;
 
 /** Projde sledované páry, spočítá signály a pošle upozornění na nové. */
 public final class Scanner {
-    static final String PREFS = "signaly", CHANNEL = "signals";
+    static final String PREFS = "signaly", CHANNEL = "signals", CH_ALARM = "alarms";
+    static final int SUMMARY_ID = 7001;
     static final String BYBIT = "https://api.bybit.com";
     private static final Object LOCK = new Object();
 
@@ -76,7 +77,9 @@ public final class Scanner {
                 if (tfs == null) tfs = new JSONArray().put("D");
                 JSONObject seen = new JSONObject(p.getString("seen", "{}"));
                 JSONArray log = new JSONArray(p.getString("log", "[]"));
-                boolean first = !p.contains("seen"); // první běh: jen zapamatovat, neposílat staré signály
+                boolean first = !p.contains("seen");
+                java.util.LinkedHashSet<String> newPairs = new java.util.LinkedHashSet<>();
+                int newCount = 0; // první běh: jen zapamatovat, neposílat staré signály
                 long now = System.currentTimeMillis();
                 int errors = 0;
                 for (int w = 0; w < watch.length(); w++) {
@@ -98,7 +101,8 @@ public final class Scanner {
                                 JSONArray nl = new JSONArray().put(e);
                                 for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                 log = nl;
-                                notify(ctx, key.hashCode(), sym + " · " + a.strat + (a.tested ? "" : " (netestováno)"), text, cat, sym, tf);
+                                newPairs.add(sym);
+                                newCount++;
                             }
                         } catch (Exception ex) {
                             errors++;
@@ -132,7 +136,7 @@ public final class Scanner {
                         JSONArray nl = new JSONArray().put(e);
                         for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                         log = nl;
-                        notify(ctx, ("alarm" + id).hashCode(), "Alarm " + sym, text, cat, sym, "D");
+                        notify(ctx, CH_ALARM, ("alarm" + id).hashCode(), "Alarm " + sym, text, cat, sym, "D", false);
                     } catch (Exception ex) {
                         errors++;
                         lastError = ex.getMessage();
@@ -140,6 +144,14 @@ public final class Scanner {
                     Thread.sleep(120);
                 }
                 p.edit().putString("alarmsDone", done.toString()).apply();
+                // signály: jedno souhrnné upozornění, podrobnosti v aplikaci (záložka Upozornění)
+                if (newCount > 0) {
+                    int unread = p.getInt("unread", 0) + newCount;
+                    p.edit().putInt("unread", unread).apply();
+                    StringBuilder sb = new StringBuilder();
+                    for (String sp : newPairs) { if (sb.length() > 0) sb.append(", "); sb.append(sp); }
+                    notify(ctx, CHANNEL, SUMMARY_ID, "Nové signály: " + unread, sb + ". Podrobnosti v aplikaci.", null, null, null, true);
+                }
                 for (Iterator<String> i = seen.keys(); i.hasNext(); ) {
                     String key = i.next();
                     if (now - seen.optLong(key) > 30L * 86400000L) i.remove();
@@ -166,10 +178,20 @@ public final class Scanner {
     static void ensureChannel(Context ctx) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Obchodní signály", NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("Nové signály na sledovaných párech");
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Signály (souhrn)", NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription("Jedno souhrnné upozornění, že jsou nové signály");
             nm.createNotificationChannel(ch);
         }
+        if (nm.getNotificationChannel(CH_ALARM) == null) {
+            NotificationChannel ch = new NotificationChannel(CH_ALARM, "Cenové alarmy", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("Vlastní alarmy na cenu");
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    static void clearSummary(Context ctx) {
+        prefs(ctx).edit().putInt("unread", 0).apply();
+        ctx.getSystemService(NotificationManager.class).cancel(SUMMARY_ID);
     }
 
     static boolean canNotify(Context ctx) {
@@ -177,14 +199,14 @@ public final class Scanner {
         return ctx.getSystemService(NotificationManager.class).areNotificationsEnabled();
     }
 
-    static void notify(Context ctx, int id, String title, String text, String cat, String sym, String tf) {
+    static void notify(Context ctx, String channel, int id, String title, String text, String cat, String sym, String tf, boolean toAlerts) {
         if (!canNotify(ctx)) return;
         ensureChannel(ctx);
-        Intent open = new Intent(ctx, MainActivity.class)
-                .putExtra("cat", cat).putExtra("sym", sym).putExtra("tf", tf)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (toAlerts) open.putExtra("view", "alerts");
+        else open.putExtra("cat", cat).putExtra("sym", sym).putExtra("tf", tf);
         PendingIntent pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(ctx, CHANNEL)
+        Notification n = new Notification.Builder(ctx, channel)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
                 .setContentText(text)
