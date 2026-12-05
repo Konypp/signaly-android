@@ -13,7 +13,7 @@ Od verze 1.0.6 se APK podepisuje stále stejným klíčem (uloženým v cache Gi
 ## Aktualizace
 Aplikace jednou za 6 hodin (a při spuštění) zkontroluje nejnovější Release v tomto repozitáři.
 Když najde novější verzi, ukáže lištu „Aktualizovat“: APK se stáhne a Android nabídne instalaci (jedno klepnutí).
-Funguje jen, když je repozitář veřejný.
+Funguje jen, když je repozitář veřejný (je od 5. 12. 2026).
 
 ## Jak to funguje
 - `app/src/main/assets/web/` – rozhraní (graf, seznam párů, výběr párů z Bybitu). Stejná stránka běží i v prohlížeči.
