@@ -131,6 +131,23 @@
   }
 
   // ------------------------------------------------------------ zóny (jen vizuální, netestované)
+  // Klasická RSI divergence mezi dvěma po sobě jdoucími swingy (pivot ±w).
+  // Bull: cena nižší low, RSI vyšší low (a RSI v dolní polovině). Bear: cena vyšší high, RSI nižší high (RSI v horní polovině).
+  // Pivot je potvrzený až w svíček po něm. Jen vizuální, netestováno.
+  function divergences(k, r, w = 3, minGap = 5, maxGap = 60) {
+    const { hs, ls } = pivots(k, w), out = [];
+    for (let j = 1; j < ls.length; j++) {
+      const a = ls[j - 1], b = ls[j], gap = b.i - a.i;
+      if (gap < minGap || gap > maxGap || r[a.i] == null || r[b.i] == null) continue;
+      if (b.p < a.p && r[b.i] > r[a.i] && Math.min(r[a.i], r[b.i]) < 45) out.push({ type: 'bull', a: a.i, b: b.i, pa: a.p, pb: b.p, ra: r[a.i], rb: r[b.i] });
+    }
+    for (let j = 1; j < hs.length; j++) {
+      const a = hs[j - 1], b = hs[j], gap = b.i - a.i;
+      if (gap < minGap || gap > maxGap || r[a.i] == null || r[b.i] == null) continue;
+      if (b.p > a.p && r[b.i] < r[a.i] && Math.max(r[a.i], r[b.i]) > 55) out.push({ type: 'bear', a: a.i, b: b.i, pa: a.p, pb: b.p, ra: r[a.i], rb: r[b.i] });
+    }
+    return out.sort((x, y) => x.b - y.b);
+  }
   function pivots(k, w = 5) {
     const hs = [], ls = [];
     for (let i = w; i < k.length - w; i++) {
@@ -347,7 +364,7 @@
       k, all, don, fvgLong: fl, fvgShort: fs, ema200: e200, rsi: r,
       ema20: ema(closes, 20), ema50: ema(closes, 50),
       sr: srLevels(k, 2), fvgs: nearest(openFvgs(k, 20), closes[lastI], 2), obs: nearest(orderBlocks(k, 20), closes[lastI], 1),
-      struct: structure(k),
+      struct: structure(k), div: divergences(k, r),
       alerts, last: all[all.length - 1], lastClosed: k[lastI],
       trendUp: e200[lastI] !== null ? closes[lastI] > e200[lastI] : null,
     };
@@ -369,6 +386,6 @@
     return { qty, notional, risk, lev: notional / capital, stopPct: Math.abs(entry - stop) / entry * 100 };
   }
 
-  const api = { sweeps12, sweepBos, SB, structure, nearest, ema, rsi, atr, donchian, donchianSignals, fvgList, fvgTrades, pivots, srLevels, openFvgs, orderBlocks, analyze, fmt, positionSize, WAIT, RR, MAX_HOLD };
+  const api = { divergences, sweeps12, sweepBos, SB, structure, nearest, ema, rsi, atr, donchian, donchianSignals, fvgList, fvgTrades, pivots, srLevels, openFvgs, orderBlocks, analyze, fmt, positionSize, WAIT, RR, MAX_HOLD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(typeof self !== 'undefined' ? self : this);

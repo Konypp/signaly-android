@@ -34,7 +34,7 @@ S.watch = S.watch.filter(w => !(w.cat === 'spot' && w.sym === 'ZECUSDT'));
 const CAT = { spot: 'Spot', linear: 'Perp USDT', inverse: 'Inverse (USD)' };
 const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['720', '12h'], ['D', '1D'], ['W', '1T']];
 const TF_NAME = Object.fromEntries(TFS);
-const LAYERS = [['sig', 'Signály'], ['struct', 'Struktura'], ['sr', 'S/R'], ['ema200', 'EMA 200'], ['ema', 'EMA 20/50'], ['don', 'Donchian'], ['fvg', 'FVG'], ['ob', 'OB'], ['rsi', 'RSI']];
+const LAYERS = [['sig', 'Signály'], ['struct', 'Struktura'], ['sr', 'S/R'], ['ema200', 'EMA 200'], ['ema', 'EMA 20/50'], ['don', 'Donchian'], ['fvg', 'FVG'], ['ob', 'OB'], ['div', 'Divergence'], ['rsi', 'RSI']];
 const key = w => w.cat + '|' + w.sym;
 // horizont obchodu podle časového rámce: scalp (hodiny), mid term (dny), long term (týdny+)
 const HZ = { s: 'Scalp', m: 'Mid term', l: 'Long term' };
@@ -299,6 +299,14 @@ const sDhi = line('#1fbf75', 1, 2), sDlo = line('#f0475a', 1, 2);
 const rsiChart = LightweightCharts.createChart($('rsiBox'), { ...chartOpts, timeScale: { ...chartOpts.timeScale, visible: false } });
 const sRsi = rsiChart.addLineSeries({ color: '#ffb400', lineWidth: 1, priceLineVisible: false });
 [70, 30].forEach(v => sRsi.createPriceLine({ price: v, color: '#3a4554', lineStyle: 2, lineWidth: 1, axisLabelVisible: false }));
+// divergence: 2bodové čáry v grafu ceny i v RSI (poslední 2 bull + 2 bear)
+const divOpts = c => ({ color: c, lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
+const divMain = [0, 1, 2, 3].map(() => chart.addLineSeries(divOpts('#1fbf75'))), divRsi = [0, 1, 2, 3].map(() => rsiChart.addLineSeries(divOpts('#1fbf75')));
+function lastDivs(a) {
+  if (!a.div) return [];
+  const n = a.k.length;
+  return [...a.div.filter(d => d.type === 'bull').slice(-2), ...a.div.filter(d => d.type === 'bear').slice(-2)].filter(d => d.b >= n - 200);
+}
 let syncing = false;
 chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !syncing && S.layers.rsi) { syncing = true; rsiChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
 rsiChart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !syncing) { syncing = true; chart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
@@ -344,6 +352,17 @@ function setData(a) {
       m.push({ time: (S.tf === '60' ? t.et : Math.floor(t.et / 43200) * 43200) + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: S.sel.cat === 'spot' ? 'SB koupit' : 'SB long' });
       if (t.xi != null && S.tf === '60') m.push({ time: t.xt + TZ, position: 'aboveBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
     }
+  }
+  m.sort((x, y) => x.time - y.time);
+  const ds = S.layers.div ? lastDivs(a) : [];
+  for (let j = 0; j < 4; j++) {
+    const d = ds[j], col = d && (d.type === 'bull' ? '#1fbf75' : '#f0475a');
+    if (d) {
+      divMain[j].applyOptions({ color: col }); divRsi[j].applyOptions({ color: col });
+      divMain[j].setData([{ time: T(a.k[d.a]), value: d.pa }, { time: T(a.k[d.b]), value: d.pb }]);
+      divRsi[j].setData([{ time: T(a.k[d.a]), value: d.ra }, { time: T(a.k[d.b]), value: d.rb }]);
+      m.push({ time: T(a.k[d.b]), position: d.type === 'bull' ? 'belowBar' : 'aboveBar', color: col, shape: 'circle', text: d.type === 'bull' ? 'bull div' : 'bear div' });
+    } else { divMain[j].setData([]); divRsi[j].setData([]); }
   }
   m.sort((x, y) => x.time - y.time);
   const have = new Set(k.map(x => x.t + TZ));
@@ -549,6 +568,7 @@ function renderCards(a) {
   const i = a.k.length - 1, last = a.lastClosed.c;
   const se = a.struct.events[a.struct.events.length - 1];
   const ctxRow = (a.trendUp == null ? 'Málo dat pro EMA 200.' : `Cena je <b class="${a.trendUp ? 'up' : 'dn'}">${a.trendUp ? 'nad' : 'pod'}</b> EMA 200, RSI ${a.rsi[i] != null ? a.rsi[i].toFixed(0) : '–'}.`)
+    + (() => { const d = a.div && a.div[a.div.length - 1]; return d && d.b >= a.k.length - 30 ? `<br>Divergence: <b class="${d.type === 'bull' ? 'up' : 'dn'}">${d.type === 'bull' ? 'býčí (bull)' : 'medvědí (bear)'}</b> ${dstr(a.k[d.b].t)}, RSI ${d.ra.toFixed(0)} → ${d.rb.toFixed(0)}.` : ''; })()
     + (se ? `<br>Struktura: poslední zlom <b class="${se.dir === 'up' ? 'up' : 'dn'}">${se.type} ${se.dir === 'up' ? 'nahoru' : 'dolů'}</b> ${dstr(a.k[se.i].t)} přes ${fmt(se.price)}.` : '');
   $('cards').innerHTML = spotify((S.tf !== 'D' ? `<p class="small" style="color:var(--warn)">Backtest byl na denních svíčkách. Na ${TF_NAME[S.tf]} bude víc obchodů a poplatky ukrojí víc.</p>` : '')
     + (() => {
@@ -561,7 +581,7 @@ function renderCards(a) {
         + (off.length ? `<details class="card more"><summary>Bez platného signálu (${off.length}): na co se čeká</summary>${off.map(x => x[0]).join('')}</details>` : '');
     })()
     + `<div class="card"><h3>Zóny a kontext <span class="badge vis">jen vizuální</span></h3><p>${ctxRow}</p>
-    <p class="small">Supporty (zeleně) a rezistence (červeně) s počtem dotyků, zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky a nevyplněné FVG jsou orientační. Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
+    <p class="small">Supporty (zeleně) a rezistence (červeně) s počtem dotyků, zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky, nevyplněné FVG a RSI divergence jsou orientační (divergence je netestovaná, potvrdí se až 3 svíčky po swingu). Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
     ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td class="${l.type === 'support' ? 'up' : 'dn'}">${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`);
   const f = a.fvgLong.open || a.fvgLong.pending || (showShorts() && (a.fvgShort.open || a.fvgShort.pending));
   const lo20 = Math.min(...a.k.slice(-20).map(x => x.l)), hi55 = Math.max(...a.k.slice(-55).map(x => x.h));
