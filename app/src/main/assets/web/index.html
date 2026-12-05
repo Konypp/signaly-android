@@ -59,6 +59,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:0 12px 8px}.seg button{min-height:38px;font-size:13px}
 .prow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #171d25}
 .prow label{display:contents;cursor:pointer}
+.bellAll{display:inline-flex;align-items:center;gap:4px;padding:6px 10px}.bellAll svg{width:16px;height:16px}
 .sortRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:4px}
 select{background:#0b0e12;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:40px;font-size:15px}
 .row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--bg);position:relative}
@@ -95,6 +96,7 @@ textarea{margin:8px 0;resize:vertical}
   <div class="top"><h1>Páry <span id="verTag" class="small" style="font-weight:400"></span></h1><button id="bEdit">Upravit seznam</button></div>
   <div class="pad sortRow"><label class="small" for="sortSel">Řadit</label>
     <select id="sortSel"><option value="custom">Vlastní pořadí</option><option value="signal">Aktivní signály nahoře</option><option value="up">Nejvíc rostoucí 24 h</option><option value="down">Nejvíc klesající 24 h</option><option value="name">Podle názvu</option></select>
+    <button id="bBells" class="bellAll"></button>
     <span class="small">Přesun: podrž řádek a táhni</span></div>
   <div id="pairs"></div>
 </section>

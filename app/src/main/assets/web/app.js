@@ -109,7 +109,21 @@ window.openAlerts = () => go('vAlerts');
 window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf) S.tf = tf; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
 
 // ---------------------------------------------------------------- seznam párů
+function renderBellAll() {
+  const b = $('bBells'); if (!b) return;
+  const anyOn = S.watch.some(w => w.alerts);
+  b.style.display = S.watch.length ? '' : 'none';
+  b.innerHTML = (anyOn ? BELL_OFF + ' Vypnout všechny' : BELL_ON + ' Zapnout všechny');
+  b.setAttribute('aria-label', anyOn ? 'Vypnout upozornění u všech párů' : 'Zapnout upozornění u všech párů');
+}
+$('bBells').addEventListener('click', () => {
+  const on = !S.watch.some(w => w.alerts);
+  S.watch.forEach(w => { w.alerts = on; });
+  saveWatch(); renderPairs();
+  showToast(on ? 'Upozornění zapnuta u všech párů' : 'Upozornění vypnuta u všech párů (alarmy ceny běží dál)');
+});
 function renderPairs() {
+  renderBellAll();
   if (!S.watch.length) { $('pairs').innerHTML = '<p class="empty">Seznam je prázdný. Klepni na „Upravit seznam“.</p>'; return; }
   $('pairs').innerHTML = ['linear', 'spot', 'inverse'].map(cat => {
     const ws = sorted(S.watch.filter(w => w.cat === cat));
