@@ -134,7 +134,8 @@ public class MainActivity extends Activity {
             try {
                 return new JSONObject().put("lastScan", p.getLong("lastScan", 0)).put("lastError", p.getString("lastError", ""))
                         .put("notif", Scanner.canNotify(MainActivity.this))
-                        .put("alarmsDone", new JSONObject(p.getString("alarmsDone", "{}"))).toString();
+                        .put("alarmsDone", new JSONObject(p.getString("alarmsDone", "{}")))
+                        .put("autoAlarms", new org.json.JSONArray(p.getString("autoAlarms", "[]"))).toString();
             } catch (Exception e) { return "{}"; }
         }
 

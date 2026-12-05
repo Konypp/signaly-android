@@ -27,6 +27,7 @@ const S = {
   sort: store.get('sort', 'custom'),
   alarms: store.get('alarms', []),
   sb: store.get('sb', true),
+  autoAlarm: store.get('autoAlarm', true),
 };
 // ZEC na Bybitu není na spotu, jen jako perp
 for (const w of S.watch) if (w.cat === 'spot' && w.sym === 'ZECUSDT' && !S.watch.some(x => x.cat === 'linear' && x.sym === 'ZECUSDT')) w.cat = 'linear';
@@ -46,7 +47,10 @@ const BELL_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" st
 function saveWatch() {
   store.set('watch', S.watch);
   store.set('alarms', S.alarms);
-  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts, sb: S.sb, alarms: S.alarms.filter(a => !a.done) }));
+  // automatické alarmy, které uživatel smazal nebo upravil: Android je nesmí znovu přidat
+  const autoSeen = store.get('autoSeen', []), have = new Set(S.alarms.map(a => a.id));
+  const autoDel = autoSeen.filter(id => !have.has(id));
+  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts, sb: S.sb, autoAlarm: S.autoAlarm, autoDel, alarms: S.alarms.filter(a => !a.done) }));
 }
 
 // ---------------------------------------------------------------- data z Bybitu
@@ -713,7 +717,7 @@ async function show() {
 // ---------------------------------------------------------------- vlastní alarmy na cenu
 // Alarm se spustí jednou, když cena dosáhne úrovně. Na pozadí ho hlídá Android (5min svíčky od nastavení).
 const ALARM_DIR = { above: 'Cena nad', below: 'Cena pod' };
-function alarmText(a) { return `${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}`; }
+function alarmText(a) { return `${a.auto ? `<span class="sd ${a.side === 'short' ? 'sd-s' : 'sd-l'}">AUTO</span> ` : ''}${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}${a.auto && !a.done && a.expires ? ` <span class="mute small">(platí do ${dstr(a.expires / 1000, true)})</span>` : ''}`; }
 function alarmItem(a, withSym) {
   return `<div class="it al" data-al="${esc(a.id)}"><span>${withSym ? `<b>${esc(a.sym)}</b> ` : ''}${alarmText(a)}
     <time>${a.done ? 'spuštěno ' + dstr(a.done / 1000, true) : 'nastaveno ' + dstr(a.created / 1000, true)}</time></span>
@@ -729,8 +733,19 @@ function renderAlarmBox() {
 function syncAlarmsFromNative() {
   if (!N) return;
   try {
-    const done = JSON.parse(N.getStatus()).alarmsDone || {};
+    const st = JSON.parse(N.getStatus()), done = st.alarmsDone || {};
     let ch = false;
+    // automatické alarmy z pozadí (vstup FVG): přidat do seznamu, vypršelé nesplněné odebrat
+    const seenA = new Set(store.get('autoSeen', []));
+    for (const a of st.autoAlarms || []) {
+      if (seenA.has(a.id)) continue;
+      seenA.add(a.id);
+      if (Date.now() < a.expires) { S.alarms.push(a); ch = true; }
+    }
+    store.set('autoSeen', [...seenA].slice(-300));
+    const before = S.alarms.length;
+    S.alarms = S.alarms.filter(a => !(a.auto && !a.done && !done[a.id] && a.expires && Date.now() > a.expires));
+    if (S.alarms.length !== before) ch = true;
     for (const a of S.alarms) if (!a.done && done[a.id]) { a.done = done[a.id]; ch = true; }
     if (ch) saveWatch();
   } catch {}
@@ -903,7 +918,7 @@ async function validateLog(log) {
 let onlyValid = store.get('onlyValid', true);
 function renderAlerts() {
   document.querySelectorAll('.scanTf').forEach(c => c.checked = S.scanTfs.includes(c.value));
-  $('cShorts').checked = S.shorts; $('cSb').checked = S.sb;
+  $('cShorts').checked = S.shorts; $('cSb').checked = S.sb; $('cAutoAl').checked = S.autoAlarm;
   let log = blog, info = 'V prohlížeči se kontroluje jen při otevřené stránce.';
   if (N) {
     try { log = JSON.parse(N.getLog()); } catch { log = []; }
@@ -941,6 +956,7 @@ $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; 
 $('logF').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { logF = b.dataset.h; store.set('logF', logF); renderAlerts(); } });
 $('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
 document.querySelectorAll('.scanTf').forEach(c => c.addEventListener('change', () => { S.scanTfs = [...document.querySelectorAll('.scanTf:checked')].map(x => x.value); store.set('scanTfs', S.scanTfs); saveWatch(); }));
+$('cAutoAl').addEventListener('change', () => { S.autoAlarm = $('cAutoAl').checked; store.set('autoAlarm', S.autoAlarm); saveWatch(); });
 $('cSb').addEventListener('change', () => { S.sb = $('cSb').checked; store.set('sb', S.sb); saveWatch(); });
 $('cShorts').addEventListener('change', () => { S.shorts = $('cShorts').checked; store.set('shorts', S.shorts); saveWatch(); });
 $('bNotif').addEventListener('click', async () => {

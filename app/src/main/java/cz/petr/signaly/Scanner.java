@@ -76,6 +76,9 @@ public final class Scanner {
                 if (watch == null) watch = new JSONArray();
                 if (tfs == null) tfs = new JSONArray().put("D");
                 JSONObject seen = new JSONObject(p.getString("seen", "{}"));
+                // automatické alarmy na vstupní cenu FVG (limit), platí jako setup: WAIT svíček
+                boolean autoAlarm = cfg.optBoolean("autoAlarm", true);
+                JSONArray autoAl = new JSONArray(p.getString("autoAlarms", "[]"));
                 JSONArray log = new JSONArray(p.getString("log", "[]"));
                 boolean first = !p.contains("seen");
                 java.util.Map<String, java.util.LinkedHashSet<String>> newPairs = new java.util.LinkedHashMap<>();
@@ -104,6 +107,15 @@ public final class Scanner {
                                 log = nl;
                                 newPairs.get(horizon(tf)).add(sym);
                                 newCount++;
+                                if (autoAlarm && a.id.endsWith("-setup") && !Double.isNaN(a.price)) {
+                                    boolean L = a.id.contains("-long-");
+                                    long tfSec = tfSeconds(tf);
+                                    autoAl.put(new JSONObject().put("id", "auto-" + Integer.toHexString(key.hashCode()) + "-" + now)
+                                            .put("cat", cat).put("sym", sym).put("price", a.price).put("dir", L ? "below" : "above")
+                                            .put("note", "Auto: vstup FVG " + (cat.equals("spot") ? "nákup" : (L ? "long" : "short")) + " " + tfName(tf))
+                                            .put("created", now).put("expires", (a.t + (Signals.WAIT + 1) * tfSec) * 1000L).put("auto", true)
+                                            .put("side", L ? "long" : "short"));
+                                }
                             }
                         } catch (Exception ex) {
                             errors++;
@@ -144,12 +156,27 @@ public final class Scanner {
                     }
                 }
                 // vlastní alarmy na cenu: 5min svíčky od okamžiku nastavení
-                JSONArray alarms = cfg.optJSONArray("alarms");
+                JSONArray alarms0 = cfg.optJSONArray("alarms");
                 JSONObject done = new JSONObject(p.getString("alarmsDone", "{}"));
+                // sloučit alarmy z aplikace s automatickými (podle id), vypršelé automatické vynechat
+                JSONArray alarms = new JSONArray();
+                java.util.HashSet<String> ids = new java.util.HashSet<>();
+                for (int a = 0; alarms0 != null && a < alarms0.length(); a++) { JSONObject al = alarms0.getJSONObject(a); ids.add(al.optString("id")); alarms.put(al); }
+                JSONArray del = cfg.optJSONArray("autoDel");
+                for (int a = 0; del != null && a < del.length(); a++) ids.add(del.optString(a));
+                JSONArray autoKeep = new JSONArray();
+                for (int a = 0; a < autoAl.length(); a++) {
+                    JSONObject al = autoAl.getJSONObject(a);
+                    if (now > al.optLong("expires", 0) + 86400000L) continue;
+                    autoKeep.put(al);
+                    if (!ids.contains(al.optString("id"))) alarms.put(al);
+                }
+                p.edit().putString("autoAlarms", autoKeep.toString()).apply();
                 for (int a = 0; alarms != null && a < alarms.length(); a++) {
                     JSONObject al = alarms.getJSONObject(a);
                     String id = al.optString("id");
                     if (id.isEmpty() || done.has(id)) continue;
+                    if (al.optLong("expires", 0) > 0 && now > al.optLong("expires", 0)) continue;
                     String cat = al.getString("cat"), sym = al.getString("sym");
                     double price = al.getDouble("price");
                     boolean above = "above".equals(al.optString("dir"));
@@ -207,6 +234,13 @@ public final class Scanner {
         return t.replace("KOUPIT / LONG", "KOUPIT").replace("PRODAT / zavřít long", "PRODAT")
                 .replace("LONG vstup na FVG za", "KOUPENO na FVG za").replace("FVG long uzavřen", "PRODAT: FVG obchod uzavřen")
                 .replace("limit buy", "limitní nákup");
+    }
+
+    static long tfSeconds(String tf) {
+        switch (tf) {
+            case "D": return 86400; case "W": return 604800;
+            default: try { return Long.parseLong(tf) * 60; } catch (Exception e) { return 86400; }
+        }
     }
 
     /** Horizont obchodu: s = scalp (15m, 1h), m = mid term (4h, 12h), l = long term (1D, 1T). */

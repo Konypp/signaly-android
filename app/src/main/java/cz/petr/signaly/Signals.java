@@ -17,7 +17,7 @@ public final class Signals {
     }
 
     public static final class Alert {
-        public final String id, title, strat; public final boolean tested, isShort; public final long t;
+        public final String id, title, strat; public final boolean tested, isShort; public final long t; public double price = Double.NaN;
         Alert(String id, String title, String strat, boolean tested, boolean isShort, long t) {
             this.id = id; this.title = title; this.strat = strat; this.tested = tested; this.isShort = isShort; this.t = t;
         }
@@ -135,6 +135,7 @@ public final class Signals {
             if (r.pending != null && r.pending.setupI == last)
                 out.add(new Alert("fvg-" + side + "-setup", (L ? "Nová býčí" : "Nová medvědí") + " FVG: limit " + (L ? "buy " : "sell ") + fmt(r.pending.epx)
                         + ", stop " + fmt(r.pending.stop) + ", cíl " + fmt(r.pending.target) + " (platí " + WAIT + " svíček)", "FVG pullback", L, !L, t));
+            if (r.pending != null && r.pending.setupI == last) out.get(out.size() - 1).price = r.pending.epx;
             Trade lt = r.trades.isEmpty() ? null : r.trades.get(r.trades.size() - 1);
             if (lt != null && lt.ei == last)
                 out.add(new Alert("fvg-" + side + "-fill", (L ? "LONG" : "SHORT") + " vstup na FVG za " + fmt(lt.epx) + ", stop " + fmt(lt.stop) + ", cíl " + fmt(lt.target), "FVG pullback", L, !L, t));
