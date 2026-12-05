@@ -81,6 +81,7 @@ textarea{margin:8px 0;resize:vertical}
 #bLayers{flex:none;min-height:34px;padding:5px 11px;font-size:13px;white-space:nowrap}
 #layers{position:absolute;right:12px;top:calc(100% + 4px);z-index:15;background:#151a21;border:1px solid var(--line);border-radius:12px;padding:6px 4px;display:none;grid-template-columns:1fr 1fr;min-width:250px;box-shadow:0 10px 30px rgba(0,0,0,.5)}#layers.show{display:grid}
 .lyr{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:14px;min-height:42px;cursor:pointer}
+#updBanner{display:none;align-items:center;gap:10px;justify-content:space-between;background:#13253f;border-bottom:1px solid #2b3b55;padding:8px 12px;font-size:14px;flex:none}#updBanner.show{display:flex}#updBanner button{min-height:36px}
 .err{background:#3d1820;color:#ffd0d6;padding:10px 12px;border-radius:10px;margin:8px 12px;display:none;font-size:14px}
 .empty{padding:30px 16px;text-align:center;color:var(--mute)}
 @media(min-width:900px){body{max-width:1100px;margin:0 auto;border-inline:1px solid var(--line)}#chartBox{height:60vh}}
@@ -89,6 +90,7 @@ textarea{margin:8px 0;resize:vertical}
 <body>
 <div class="err" id="err"></div>
 
+<div id="updBanner"><span id="updText"></span><button id="bUpdNow" class="pri">Aktualizovat</button></div>
 <section class="view show" id="vPairs">
   <div class="top"><h1>Páry</h1><button id="bEdit">Upravit seznam</button></div>
   <div class="pad sortRow"><label class="small" for="sortSel">Řadit</label>
@@ -150,6 +152,11 @@ textarea{margin:8px 0;resize:vertical}
     <div id="allAlarms" class="card"></div>
     <h2>Historie</h2>
     <div id="log" class="card"></div>
+    <h2>Aplikace</h2>
+    <div class="card">
+      <p id="updInfo" class="small">Verze …</p>
+      <button id="bUpd" style="width:100%">Zkontrolovat aktualizaci</button>
+    </div>
     <h2>Záloha</h2>
     <div class="card">
       <p class="small">Před instalací nové verze si zkopíruj zálohu (seznam párů, pořadí, alarmy) a po instalaci ji sem vlož.</p>

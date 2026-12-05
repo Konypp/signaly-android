@@ -139,6 +139,23 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void checkUpdate() {
+            new Thread(() -> {
+                String r = Updater.check(getApplicationContext()).toString();
+                ui.post(() -> web.evaluateJavascript("window.onUpdate && onUpdate(" + r + ")", null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void installUpdate(String url, String name) {
+            if (url == null || !url.startsWith("https://github.com/" + Updater.REPO + "/releases/download/")) return;
+            ui.post(() -> Updater.downloadAndInstall(MainActivity.this, url, name));
+        }
+
+        @JavascriptInterface
+        public String version() { return Updater.currentName(MainActivity.this); }
+
+        @JavascriptInterface
         public void clearUnread() { Scanner.clearSummary(MainActivity.this); }
 
         @JavascriptInterface

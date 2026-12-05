@@ -10,6 +10,11 @@ a upozorní na signály. Neobchoduje a nepotřebuje API klíče: bere jen veřej
 
 Od verze 1.0.6 se APK podepisuje stále stejným klíčem (uloženým v cache GitHub Actions), takže nové verze jdou instalovat přes starou. Kdyby GitHub cache smazal (po 7 dnech bez sestavení), je potřeba jednou odinstalovat; seznam párů a alarmy přeneseš přes Upozornění → Záloha.
 
+## Aktualizace
+Aplikace jednou za 6 hodin (a při spuštění) zkontroluje nejnovější Release v tomto repozitáři.
+Když najde novější verzi, ukáže lištu „Aktualizovat“: APK se stáhne a Android nabídne instalaci (jedno klepnutí).
+Funguje jen, když je repozitář veřejný.
+
 ## Jak to funguje
 - `app/src/main/assets/web/` – rozhraní (graf, seznam párů, výběr párů z Bybitu). Stejná stránka běží i v prohlížeči.
 - `logic.js` – výpočty signálů a zón. `Signals.java` – totéž v Javě pro kontrolu na pozadí (výsledky ověřené 1:1 na BTC 2023–2026).

@@ -26,6 +26,7 @@ public class ScanJob extends JobService {
     public boolean onStartJob(JobParameters params) {
         new Thread(() -> {
             Scanner.run(getApplicationContext());
+            try { Updater.backgroundCheck(getApplicationContext()); } catch (Exception ignored) { }
             jobFinished(params, false);
         }).start();
         return true;

@@ -822,6 +822,30 @@ $('bScan').addEventListener('click', () => {
 window.onScanDone = () => { $('bScan').textContent = 'Skenovat teď'; renderAlerts(); renderPairs(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncAlarmsFromNative(); renderPairs(); } });
 
+// ---------------------------------------------------------------- aktualizace z GitHubu
+let upd = null;
+window.onUpdate = r => {
+  upd = r;
+  const cur = r.currentName || (N && N.version()) || '?';
+  if (r.error === 'private') { $('updInfo').textContent = `Verze ${cur}. Aktualizace nejdou zkontrolovat: repozitář na GitHubu je soukromý.`; }
+  else if (r.error) { $('updInfo').textContent = `Verze ${cur}. Kontrola se nepovedla (${r.error}).`; }
+  else if (r.latest > r.current && r.url) {
+    $('updInfo').textContent = `Verze ${cur}. K dispozici je ${r.latestName}.`;
+    $('bUpd').textContent = 'Aktualizovat na ' + r.latestName; $('bUpd').classList.add('pri');
+    $('updText').textContent = 'Nová verze ' + r.latestName; $('updBanner').classList.add('show');
+  } else { $('updInfo').textContent = `Verze ${cur}, nejnovější.`; $('bUpd').textContent = 'Zkontrolovat aktualizaci'; $('bUpd').classList.remove('pri'); $('updBanner').classList.remove('show'); }
+};
+function doUpdate() {
+  if (upd && upd.latest > upd.current && upd.url) { N.installUpdate(upd.url, upd.latestName); showToast('Stahuji… po stažení potvrď instalaci.'); $('updBanner').classList.remove('show'); }
+  else { $('updInfo').textContent = 'Kontroluji…'; N.checkUpdate(); }
+}
+if (N && N.checkUpdate) {
+  $('bUpd').addEventListener('click', doUpdate);
+  $('bUpdNow').addEventListener('click', doUpdate);
+  $('updInfo').textContent = 'Verze ' + N.version();
+  N.checkUpdate();
+} else { $('updInfo').textContent = 'Aktualizace se kontrolují jen v Android aplikaci.'; $('bUpd').style.display = 'none'; }
+
 // ---------------------------------------------------------------- start
 syncButtons(); renderPairs(); saveWatch();
 refreshPrices().then(summarize);
