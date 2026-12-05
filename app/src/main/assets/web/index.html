@@ -143,16 +143,20 @@ textarea{margin:8px 0;resize:vertical}
     <div class="card">
       <p id="scanInfo" class="small"></p>
       <button id="bNotif" class="pri" style="width:100%">Povolit upozornění</button>
-      <h3 style="margin-top:12px">Hlídané signály</h3>
-      <p class="small">Jen ty, které prošly plným backtestem (25 perpů Bybit, poplatky i slippage). Ostatní strategie a scalp jsou vypnuté. Zóny a struktura v grafu jsou jen orientační.</p>
-      <div class="hz"><span class="hzt h-m">Mid term</span></div>
-      <label class="toggle"><input type="checkbox" class="sigOpt" value="don720"> Donchian 55/20 long, 12h <span class="badge bt">backtestováno</span></label>
-      <div class="hz"><span class="hzt h-l">Long term</span></div>
-      <label class="toggle"><input type="checkbox" class="sigOpt" value="donD"> Donchian 55/20 long, 1D <span class="badge bt">backtestováno</span></label>
-      <label class="toggle"><input type="checkbox" class="sigOpt" value="fvgSD"> FVG pullback short, 1D, jen perpy <span class="badge bt">backtestováno</span></label>
-      <p class="small">Donchian má propady kolem −50 %, ber malou pozici. FVG short těžil z poklesu altcoinů, na spotu se nezobrazuje.</p>
+      <h3 style="margin-top:12px">Co hlídat</h3>
+      <div class="hz"><span class="hzt h-s">Scalp</span> <span class="small">obchody na hodiny, netestováno, poplatky ukrojí nejvíc</span></div>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="15"> 15 minut</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="60"> 1 hodina</label>
+      <div class="hz"><span class="hzt h-m">Mid term</span> <span class="small">obchody na dny</span></div>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="240"> 4 hodiny</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="720"> 12 hodin</label>
+      <label class="toggle"><input type="checkbox" id="cSb"> sweep 12h → BOS 1h (vstup long, v backtestu bez výhody)</label>
+      <div class="hz"><span class="hzt h-l">Long term</span> <span class="small">obchody na týdny až měsíce</span></div>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="D"> denní (1D), backtestováno</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="W"> týdenní (1T)</label>
+      <label class="toggle"><input type="checkbox" id="cShorts"> short signály u perpů (netestované)</label>
       <p class="small">Na nové signály přijde jedno souhrnné upozornění, podrobnosti jsou v Historii. Cenové alarmy chodí zvlášť, každý samostatně. V nastavení Androidu je jde ztlumit nebo vypnout odděleně.</p>
-      <p class="small">Spot páry dostávají jen Donchian (koupit / prodat). Signál se počítá jen z uzavřené svíčky.</p>
+      <p class="small">Spot páry dostávají jen signály ke koupi a prodeji. Perpy i long a short. Signál se počítá jen z uzavřené svíčky.</p>
     </div>
     <h2>Moje alarmy</h2>
     <div id="allAlarms" class="card"></div>

@@ -74,13 +74,7 @@ public final class Scanner {
                 JSONArray tfs = cfg.optJSONArray("tfs");
                 boolean shorts = cfg.optBoolean("shorts", true);
                 if (watch == null) watch = new JSONArray();
-                // Platné signály podle plného backtestu: Donchian long 12h + 1D, FVG short 1D (perpy). Ostatní vypnuto.
-                JSONObject sigs = cfg.optJSONObject("sigs");
-                if (sigs == null) sigs = new JSONObject();
-                boolean don720 = sigs.optBoolean("don720", true), donD = sigs.optBoolean("donD", true), fvgSD = sigs.optBoolean("fvgSD", true);
-                tfs = new JSONArray();
-                if (don720) tfs.put("720");
-                if (donD || fvgSD) tfs.put("D");
+                if (tfs == null) tfs = new JSONArray().put("D");
                 JSONObject seen = new JSONObject(p.getString("seen", "{}"));
                 JSONArray log = new JSONArray(p.getString("log", "[]"));
                 boolean first = !p.contains("seen");
@@ -97,9 +91,7 @@ public final class Scanner {
                         String tf = tfs.getString(f);
                         try {
                             for (Signals.Alert a : Signals.analyze(klines(cat, sym, tf))) {
-                                boolean ok = a.id.startsWith("don-long") ? (tf.equals("720") && don720) || (tf.equals("D") && donD)
-                                        : a.id.startsWith("fvg-short") && tf.equals("D") && fvgSD && !cat.equals("spot");
-                                if (!ok) continue;
+                                if (a.isShort && (cat.equals("spot") || !shorts)) continue;
                                 String key = cat + "|" + sym + "|" + tf + "|" + a.id + "|" + a.t;
                                 if (seen.has(key)) continue;
                                 seen.put(key, now);
@@ -121,7 +113,7 @@ public final class Scanner {
                     }
                 }
                 // sweep 12h + BOS 1h: upozornění na vstup long na poslední uzavřené 1h svíčce
-                if (false) { // sweep 12h → BOS 1h vyřazen (bez výhody v backtestu)
+                if (cfg.optBoolean("sb", true)) {
                     for (int w = 0; w < watch.length(); w++) {
                         JSONObject it = watch.getJSONObject(w);
                         if (!it.optBoolean("alerts", true)) continue;
