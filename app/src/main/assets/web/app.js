@@ -94,6 +94,7 @@ function money(x) { return x >= 1e9 ? num(x / 1e9) + ' mld' : x >= 1e6 ? num(x /
 let view = 'vPairs';
 function go(v) {
   if (v !== 'vChart' && typeof setAlMode === 'function' && alMode) setAlMode(false);
+  if (v !== 'vChart' && typeof liveClose === 'function') liveClose();
   view = v;
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('show', x.id === v));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -508,6 +509,77 @@ function syncButtons() {
 $('tfs').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { S.tf = b.dataset.tf; store.set('tf', S.tf); syncButtons(); show(); } });
 $('layers').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { S.layers[b.dataset.l] = !S.layers[b.dataset.l]; store.set('layers2', S.layers); syncButtons(); if (A) { setData(A); renderCards(A); } } });
 
+// ---------------------------------------------------------------- živý graf (WebSocket Bybit)
+// Při otevřeném grafu přichází každá změna poslední svíčky. Po zavření svíčky se signály přepočítají.
+const WS_URL = { spot: 'wss://stream.bybit.com/v5/public/spot', linear: 'wss://stream.bybit.com/v5/public/linear', inverse: 'wss://stream.bybit.com/v5/public/inverse' };
+const live = { ws: null, cat: null, topic: null, ok: false, ping: null, retry: 0, timer: null, lastMsg: 0 };
+function liveStatus() {
+  const on = live.ok && Date.now() - live.lastMsg < 30e3;
+  $('liveDot').className = 'live ' + (on ? 'on' : live.ws ? 'wait' : 'off');
+  $('liveDot').title = on ? 'Živá data' : 'Bez živých dat';
+}
+function liveClose() {
+  clearInterval(live.ping); clearTimeout(live.timer);
+  if (live.ws) { live.ws.onclose = null; try { live.ws.close(); } catch {} }
+  live.ws = null; live.ok = false; live.topic = null; liveStatus();
+}
+function liveWanted() { return view === 'vChart' && !document.hidden && A; }
+function liveSub() {
+  if (!liveWanted()) { liveClose(); return; }
+  const cat = S.sel.cat, topic = `kline.${S.tf}.${S.sel.sym}`;
+  if (live.ws && live.cat === cat && live.topic === topic) return;
+  if (live.ws && live.cat === cat && live.ok) {
+    if (live.topic) live.ws.send(JSON.stringify({ op: 'unsubscribe', args: [live.topic] }));
+    live.ws.send(JSON.stringify({ op: 'subscribe', args: [topic] })); live.topic = topic; return;
+  }
+  liveClose();
+  let ws;
+  try { ws = new WebSocket(WS_URL[cat]); } catch { return; }
+  live.ws = ws; live.cat = cat; live.topic = topic; liveStatus();
+  ws.onopen = () => {
+    live.ok = true; live.retry = 0; live.lastMsg = Date.now();
+    ws.send(JSON.stringify({ op: 'subscribe', args: [live.topic] }));
+    live.ping = setInterval(() => { try { ws.send('{"op":"ping"}'); } catch {} }, 20e3);
+    liveStatus();
+  };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    live.lastMsg = Date.now();
+    if (!m.topic || m.topic !== live.topic || !Array.isArray(m.data)) return;
+    for (const d of m.data) liveCandle(d);
+    liveStatus();
+  };
+  ws.onclose = () => {
+    live.ok = false; clearInterval(live.ping); live.ws = null; liveStatus();
+    if (!liveWanted()) return;
+    live.retry = Math.min(live.retry + 1, 6);
+    live.timer = setTimeout(liveSub, 1000 * 2 ** live.retry);
+  };
+  ws.onerror = () => {};
+}
+function liveCandle(d) {
+  if (!A || A.key !== key(S.sel) + S.tf) return;
+  const all = A.all, t = Math.floor(+d.start / 1000);
+  const c = { t, o: +d.open, h: +d.high, l: +d.low, c: +d.close, v: +d.volume };
+  const last = all[all.length - 1];
+  if (t < last.t) return;
+  let closed = false;
+  if (t === last.t) Object.assign(last, c);
+  else { all.push(c); closed = true; } // předchozí svíčka se zavřela
+  candles.update({ time: t + TZ, open: c.o, high: c.h, low: c.l, close: c.c });
+  vol.update({ time: t + TZ, value: c.v, color: c.c >= c.o ? 'rgba(31,191,117,.25)' : 'rgba(240,71,90,.25)' });
+  A.last = all[all.length - 1];
+  $('livePx').textContent = fmt(c.c);
+  $('livePx').className = 'livePx ' + (c.c >= c.o ? 'up' : 'dn');
+  if (closed) {
+    const keep = A.key;
+    A = L.analyze(all); A.key = keep;
+    setData(A); renderCards(A);
+  }
+}
+setInterval(liveStatus, 5e3);
+document.addEventListener('visibilitychange', () => { if (document.hidden) liveClose(); else if (view === 'vChart') show(); });
+
 let showId = 0;
 async function show() {
   const id = ++showId, sel = S.sel;
@@ -521,7 +593,9 @@ async function show() {
     const first = !A || A.key !== key(sel) + S.tf;
     A = L.analyze(k); A.key = key(sel) + S.tf;
     setData(A); renderCards(A); renderAlarmBox();
+    $('livePx').textContent = fmt(A.last.c); $('livePx').className = 'livePx ' + (A.last.c >= A.last.o ? 'up' : 'dn');
     if (first) { const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - 90, to: k.length + 5 }); fit(); setTimeout(fit, 80); }
+    liveSub();
   } catch (e) { if (id === showId) { netErr(e); $('cards').innerHTML = `<p class="dn">${esc(e.message || e)}</p>`; } }
 }
 
@@ -680,6 +754,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { sy
 // ---------------------------------------------------------------- start
 syncButtons(); renderPairs(); saveWatch();
 refreshPrices().then(summarize);
-setInterval(() => { if (!document.hidden) { refreshPrices(); if (view === 'vChart') show(); } }, 60e3);
+setInterval(() => { if (!document.hidden) { refreshPrices(); if (view === 'vChart' && !live.ok) show(); } }, 60e3);
 setInterval(() => { if (!document.hidden) summarize(); }, 5 * 60e3);
 }
