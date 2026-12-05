@@ -325,14 +325,14 @@ function setData(a) {
       if (side === 'short' && !showShorts()) continue;
       const e = [...a.don.events].reverse().find(x => x.side === side);
       const inPos = side === 'long' ? a.don.long : a.don.short;
-      if (e && (inPos || fresh(e.i))) {
+      if (e && inPos && e.kind === 'entry') {
         const Lg = side === 'long', en = e.kind === 'entry';
         m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: `Donchian ${en ? (Lg ? (S.sel.cat === 'spot' ? 'koupit' : 'long') : 'short') : (S.sel.cat === 'spot' ? 'prodat' : 'výstup')}` });
       }
       const res = side === 'long' ? a.fvgLong : a.fvgShort, t = res.trades[res.trades.length - 1];
-      if (t && (res.open === t || fresh(t.xi))) {
+      if (t && res.open === t) {
         m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: S.sel.cat === 'spot' ? 'FVG koupit' : 'FVG ' + side });
-        if (t.xi != null) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
+        if (false) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
       }
     }
   }
@@ -340,7 +340,7 @@ function setData(a) {
   if (S.layers.sig && sb && (S.tf === '720' || S.tf === '60')) {
     const t = sb.trades[sb.trades.length - 1], now = a.last.t, recentT = S.tf === '60' ? 48 * 3600 : 10 * 86400;
     if (S.tf === '720') { const sw = sb.active ? sb.active.sweep : sb.open ? sb.open.sweep : null; if (sw) m.push({ time: sw.t + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: 'sweep' }); }
-    if (t && (sb.open === t || now - (t.xt || now) < recentT)) {
+    if (t && sb.open === t) {
       m.push({ time: (S.tf === '60' ? t.et : Math.floor(t.et / 43200) * 43200) + TZ, position: 'belowBar', color: '#c58cff', shape: 'arrowUp', text: S.sel.cat === 'spot' ? 'SB koupit' : 'SB long' });
       if (t.xi != null && S.tf === '60') m.push({ time: t.xt + TZ, position: 'aboveBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
     }
@@ -551,8 +551,15 @@ function renderCards(a) {
   const ctxRow = (a.trendUp == null ? 'Málo dat pro EMA 200.' : `Cena je <b class="${a.trendUp ? 'up' : 'dn'}">${a.trendUp ? 'nad' : 'pod'}</b> EMA 200, RSI ${a.rsi[i] != null ? a.rsi[i].toFixed(0) : '–'}.`)
     + (se ? `<br>Struktura: poslední zlom <b class="${se.dir === 'up' ? 'up' : 'dn'}">${se.type} ${se.dir === 'up' ? 'nahoru' : 'dolů'}</b> ${dstr(a.k[se.i].t)} přes ${fmt(se.price)}.` : '');
   $('cards').innerHTML = spotify((S.tf !== 'D' ? `<p class="small" style="color:var(--warn)">Backtest byl na denních svíčkách. Na ${TF_NAME[S.tf]} bude víc obchodů a poplatky ukrojí víc.</p>` : '')
-    + sbCard(a.sb) + donCard(a, 'long') + fvgCard(a, 'long')
-    + (showShorts() ? donCard(a, 'short') + fvgCard(a, 'short') : '')
+    + (() => {
+      // jen platné signály nahoře, ostatní strategie (bez aktivního signálu) sbalené
+      const fa = r => !!(r.open || r.pending), sb = a.sb && a.sb.r;
+      const list = [[S.sb ? sbCard(a.sb) : '', !!(sb && (sb.open || sb.active))], [donCard(a, 'long'), a.don.long], [fvgCard(a, 'long'), fa(a.fvgLong)]];
+      if (showShorts()) list.push([donCard(a, 'short'), a.don.short], [fvgCard(a, 'short'), fa(a.fvgShort)]);
+      const on = list.filter(x => x[0] && x[1]), off = list.filter(x => x[0] && !x[1]);
+      return (on.length ? on.map(x => x[0]).join('') : '<div class="card"><h3>Platné signály</h3><p class="small">Na tomto páru a rámci teď žádný signál neplatí.</p></div>')
+        + (off.length ? `<details class="card more"><summary>Bez platného signálu (${off.length}): na co se čeká</summary>${off.map(x => x[0]).join('')}</details>` : '');
+    })()
     + `<div class="card"><h3>Zóny a kontext <span class="badge vis">jen vizuální</span></h3><p>${ctxRow}</p>
     <p class="small">Supporty (zeleně) a rezistence (červeně) s počtem dotyků, zlomy struktury (BOS = pokračování trendu, CHoCH = změna), order blocky a nevyplněné FVG jsou orientační. Zobrazují se jen ty nejbližší k ceně. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
     ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td class="${l.type === 'support' ? 'up' : 'dn'}">${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`);
@@ -805,10 +812,75 @@ function browserAlerts(w, tf, a) {
     if (seen[k0]) continue;
     seen[k0] = Date.now(); store.set('seen', seen);
     const text = `${w.sym} ${TF_NAME[tf]}: ${w.cat === 'spot' ? spotAlert(al.title) : al.title}`;
-    blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf, h: hzOf(tf) }); blog = blog.slice(0, 100); store.set('log', blog);
+    blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf, h: hzOf(tf), id: al.id, t: al.t }); blog = blog.slice(0, 100); store.set('log', blog);
     browserNew.add(w.sym);
   }
 }
+// ---------------------------------------------------------------- platnost signálů v historii
+// Signál platí, dokud trvá: pozice Donchian otevřená, FVG limit čeká nebo obchod běží, SB obchod běží.
+// Výstupy platí jen do zavření další svíčky. Ze stejné strategie na páru a rámci platí nejvýš ten nejnovější.
+function sigId(l) {
+  if (l.id) return l.id;
+  const t = l.text || '';
+  if (l.h === 'a' || / cena (nad|pod) /.test(t)) return 'alarm';
+  if (/po sweepu/.test(t)) return 'sb-long-entry';
+  if (/Nová býčí FVG/.test(t)) return 'fvg-long-setup';
+  if (/Nová medvědí FVG/.test(t)) return 'fvg-short-setup';
+  if (/FVG long uzavřen|FVG obchod uzavřen/.test(t)) return 'fvg-long-exit';
+  if (/FVG short uzavřen/.test(t)) return 'fvg-short-exit';
+  if (/KOUPENO|LONG vstup/.test(t)) return 'fvg-long-fill';
+  if (/SHORT vstup/.test(t)) return 'fvg-short-fill';
+  if (/Zavřít SHORT/.test(t)) return 'don-short-exit';
+  if (/PRODAT/.test(t)) return 'don-long-exit';
+  if (/SHORT:/.test(t)) return 'don-short-entry';
+  if (/KOUPIT/.test(t)) return 'don-long-entry';
+  return 'other';
+}
+function sigValid(id, t, a, sbd) {
+  const [s, side, kind] = id.split('-'), lastT = a.k[a.k.length - 1].t;
+  if (s === 'sb') { const o = sbd && sbd.r.open; return !!o && (t == null || o.et === t); }
+  if (kind === 'exit') return t != null && t === lastT;
+  if (s === 'don') {
+    if (!(side === 'long' ? a.don.long : a.don.short)) return false;
+    const e = [...a.don.events].reverse().find(x => x.side === side && x.kind === 'entry');
+    return t == null || (!!e && a.k[e.i].t === t);
+  }
+  if (s === 'fvg') {
+    const r = side === 'long' ? a.fvgLong : a.fvgShort, cur = r.open || r.pending;
+    if (!cur) return false;
+    if (t == null) return true;
+    return kind === 'setup' ? a.k[cur.setupI].t === t : !!r.open && a.k[r.open.ei].t === t;
+  }
+  return false;
+}
+const lkey = l => l.at + '|' + l.text;
+let logValid = new Map(), logValidAt = 0, validating = false;
+async function validateLog(log) {
+  if (validating) return; validating = true;
+  try {
+    const newest = new Map(), res = new Map();
+    for (const l of log) {
+      const id = sigId(l); if (id === 'alarm' || id === 'other') continue;
+      const g = `${l.cat}|${l.sym}|${l.tf}|${id.split('-').slice(0, 2).join('-')}`;
+      if (newest.has(g)) { res.set(lkey(l), false); continue; } // starší signál téže strategie už neplatí
+      newest.set(g, l);
+    }
+    const byChart = new Map();
+    for (const l of newest.values()) { const ck = `${l.cat}|${l.sym}|${l.tf}`; if (!byChart.has(ck)) byChart.set(ck, []); byChart.get(ck).push(l); }
+    for (const [ck, ls] of byChart) {
+      const [cat, sym, tf] = ck.split('|');
+      try {
+        const a = L.analyze(await klines(cat, sym, tf));
+        let sbd = null;
+        if (ls.some(l => sigId(l).startsWith('sb'))) { try { sbd = await sbData(cat, sym); } catch {} }
+        for (const l of ls) res.set(lkey(l), sigValid(sigId(l), l.t ?? null, a, sbd));
+      } catch { for (const l of ls) res.set(lkey(l), null); }
+    }
+    logValid = res; logValidAt = Date.now();
+  } finally { validating = false; }
+  if (view === 'vAlerts') renderAlerts();
+}
+let onlyValid = store.get('onlyValid', true);
 function renderAlerts() {
   document.querySelectorAll('.scanTf').forEach(c => c.checked = S.scanTfs.includes(c.value));
   $('cShorts').checked = S.shorts; $('cSb').checked = S.sb;
@@ -831,12 +903,19 @@ function renderAlerts() {
   $('allAlarms').innerHTML = S.alarms.length ? [...act, ...done].map(a => alarmItem(a, true)).join('') : '<p class="small">Žádné alarmy. Nastavíš je v detailu páru pod grafem.</p>';
   const isAlarm = l => l.h === 'a' || / cena (nad|pod) /.test(l.text);
   for (const l of log) if (!l.h) l.h = isAlarm(l) ? 'a' : hzOf(l.tf);
-  const cnt = h => log.filter(l => h === 'all' || l.h === h).length;
+  if (Date.now() - logValidAt > 120e3 && !validating) validateLog(log);
+  const isOk = l => l.h !== 'a' && logValid.get(lkey(l)) === true;
+  const base = onlyValid ? log.filter(isOk) : log;
+  const cnt = h => base.filter(l => h === 'all' || l.h === h).length;
   $('logF').innerHTML = [['all', 'Vše'], ['s', 'Scalp'], ['m', 'Mid term'], ['l', 'Long term'], ['a', 'Alarmy']].map(([h, n]) => `<button data-h="${h}" class="${logF === h ? 'on' : ''}">${n} ${cnt(h)}</button>`).join('');
-  const shown = log.filter(l => logF === 'all' || l.h === logF);
-  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)}</time>${esc(l.text)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : '<p class="mute">Zatím žádné signály.</p>';
+  $('cValid').checked = onlyValid;
+  const shown = base.filter(l => logF === 'all' || l.h === logF);
+  const vb = l => { if (l.h === 'a') return ''; const v = logValid.get(lkey(l)); return v === true ? '<span class="badge bt">platí</span>' : v === false ? '<span class="badge vis">už neplatí</span>' : ''; };
+  const empty = onlyValid ? (logValidAt ? 'Teď neplatí žádný signál. Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
+  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)}</time>${esc(l.text)} ${vb(l)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
+$('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });
 $('logF').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { logF = b.dataset.h; store.set('logF', logF); renderAlerts(); } });
 $('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
 document.querySelectorAll('.scanTf').forEach(c => c.addEventListener('change', () => { S.scanTfs = [...document.querySelectorAll('.scanTf:checked')].map(x => x.value); store.set('scanTfs', S.scanTfs); saveWatch(); }));

@@ -98,7 +98,7 @@ public final class Scanner {
                                 if (first) continue;
                                 String text = sym + " " + tfName(tf) + ": " + (cat.equals("spot") ? spotText(a.title) : a.title);
                                 JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", a.tested)
-                                        .put("cat", cat).put("sym", sym).put("tf", tf).put("h", horizon(tf));
+                                        .put("cat", cat).put("sym", sym).put("tf", tf).put("h", horizon(tf)).put("id", a.id).put("t", a.t);
                                 JSONArray nl = new JSONArray().put(e);
                                 for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                 log = nl;
@@ -131,7 +131,7 @@ public final class Scanner {
                                         String text = sym + " 1h: " + (cat.equals("spot") ? "KOUPIT" : "LONG") + " po sweepu 12h low (" + Signals.fmt(t.sweepLow) + ") a průrazu 1h struktury nad " + Signals.fmt(t.ref)
                                                 + ". Vstup " + Signals.fmt(t.epx) + ", stop " + Signals.fmt(t.stop) + ", cíl " + Signals.fmt(t.target);
                                         JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", false)
-                                                .put("cat", cat).put("sym", sym).put("tf", "60").put("h", "m");
+                                                .put("cat", cat).put("sym", sym).put("tf", "60").put("h", "m").put("id", "sb-long-entry").put("t", t.et);
                                         JSONArray nl = new JSONArray().put(e);
                                         for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                         log = nl;
