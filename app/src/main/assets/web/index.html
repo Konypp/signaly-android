@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Signály</title>
+<style>
+/*
+VOICE: klidný obchodní terminál v telefonu, čísla a úrovně na prvním místě.
+IDEA: watchlist jako v burzovní aplikaci, klepnutím graf se zónami a kartou „co dělat teď“.
+PICTURE: velký svíčkový graf se zónami FVG, OB, S/R a úrovněmi příkazů.
+COLOUR and TYPE: tmavě modrošedá, zelená long, červená short, žlutá čekající příkaz; systémové písmo, tabulková čísla.
+LAYOUT: tři záložky dole (Páry, Graf, Upozornění), výběr párů přes celou obrazovku.
+*/
+:root{--bg:#0e1116;--panel:#151a21;--line:#252c36;--ink:#e6e9ee;--mute:#8b95a3;--up:#1fbf75;--dn:#f0475a;--warn:#ffb400;--acc:#4c8dff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Roboto,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:#1d242e;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;min-height:40px}
+button.on{background:#203453;border-color:var(--acc)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input[type=search],input[type=number]{background:#0b0e12;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;font-size:16px;width:100%}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.view{flex:1 1 auto;overflow:auto;display:none;padding-bottom:12px}.view.show{display:block}
+#vChart.show{display:flex;flex-direction:column}
+nav{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:#0b0e12;padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;min-height:56px;color:var(--mute);font-size:13px}nav button.on{color:var(--ink);background:#151c26}
+.top{flex:none;display:flex;align-items:center;gap:8px;padding:12px 14px 8px;position:sticky;top:0;background:var(--bg);z-index:5}
+.top h1{font-size:22px;margin:0;flex:1}
+.sec{font-size:12px;color:var(--mute);padding:14px 14px 4px;text-transform:none;font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:2px 10px;align-items:center;padding:10px 4px 10px 14px;border-bottom:1px solid #171d25;cursor:pointer}
+.row b{font-size:16px}.row .px{text-align:right;white-space:nowrap}.row .px small{display:block;font-size:13px}
+.row .chips{grid-column:1/3;display:flex;gap:4px;flex-wrap:wrap}
+.row .bell{grid-row:1/3;grid-column:3;border:0;background:none;color:#4a5462;min-height:44px;padding:0;display:grid;place-items:center}.row .bell.on{color:var(--warn);background:none}
+.chip{font-size:11px;padding:1px 7px;border-radius:99px;background:#222a35;color:var(--mute);white-space:nowrap}
+.chip.up{background:#123a29;color:#5fe0a1}.chip.dn{background:#3d1820;color:#ff8a97}.chip.wt{background:#3b2f0d;color:#ffcf5a}
+.up{color:var(--up)}.dn{color:var(--dn)}.mute{color:var(--mute)}
+.bar{flex:none;display:flex;gap:6px;overflow-x:auto;padding:6px 12px;scrollbar-width:none}.bar::-webkit-scrollbar{display:none}
+.bar button{flex:none;padding:5px 11px;min-height:34px;font-size:13px}
+#chartBox{position:relative;height:56vh;min-height:300px;flex:none}
+#chart,#ov{position:absolute;inset:0}#ov{pointer-events:none;z-index:3}
+#rsiBox{height:90px;position:relative;flex:none;border-top:1px solid var(--line)}#rsiBox.hide{display:none}
+#legend{position:absolute;left:10px;top:6px;z-index:4;font-size:11px;color:var(--mute);pointer-events:none}
+.pad{padding:0 12px}
+h2{font-size:16px;margin:16px 0 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.card h3{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.badge{font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;white-space:nowrap}
+.badge.bt{background:#123a29;color:#5fe0a1}.badge.vis{background:#2a2f38;color:#aab3bf}.badge.nt{background:#3b2f0d;color:#ffcf5a}
+.card p{margin:6px 0}.small{font-size:13px;color:var(--mute)}
+.state{font-size:16px;font-weight:700;margin:6px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right}
+.calc{display:grid;grid-template-columns:1fr 1fr;gap:8px}.calc label{font-size:12px;color:var(--mute);display:grid;gap:3px}
+.it{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.it time{color:var(--mute);font-size:12px;display:block}
+.toggle{display:flex;gap:10px;align-items:center;padding:8px 0;font-size:15px}
+#picker{position:fixed;inset:0;background:var(--bg);z-index:20;display:none;flex-direction:column}#picker.show{display:flex}
+#pickList{flex:1;overflow:auto}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:0 12px 8px}.seg button{min-height:38px;font-size:13px}
+.prow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #171d25}
+.prow label{display:contents;cursor:pointer}
+.err{background:#3d1820;color:#ffd0d6;padding:10px 12px;border-radius:10px;margin:8px 12px;display:none;font-size:14px}
+.empty{padding:30px 16px;text-align:center;color:var(--mute)}
+@media(min-width:900px){body{max-width:1100px;margin:0 auto;border-inline:1px solid var(--line)}#chartBox{height:60vh}}
+</style>
+</head>
+<body>
+<div class="err" id="err"></div>
+
+<section class="view show" id="vPairs">
+  <div class="top"><h1>Páry</h1><button id="bEdit">Upravit seznam</button></div>
+  <div id="pairs"></div>
+</section>
+
+<section class="view" id="vChart">
+  <div class="top"><button id="bBack" aria-label="Zpět">‹</button><h1 id="sym">–</h1><span id="catBadge" class="chip"></span></div>
+  <div class="bar" id="tfs"></div>
+  <div class="bar" id="layers"></div>
+  <div id="chartBox"><div id="legend"></div><div id="chart"></div><canvas id="ov"></canvas></div>
+  <div id="rsiBox"></div>
+  <div class="pad">
+    <h2>Co dělat teď</h2>
+    <div id="cards"></div>
+    <h2>Velikost pozice</h2>
+    <div class="card">
+      <div class="calc">
+        <label>Kapitál (USD)<input id="cCap" type="number" value="500" min="0" inputmode="decimal"></label>
+        <label>Riziko na obchod (%)<input id="cRisk" type="number" value="1" step="0.1" min="0" inputmode="decimal"></label>
+        <label>Vstup<input id="cEntry" type="number" step="any" inputmode="decimal"></label>
+        <label>Stop<input id="cStop" type="number" step="any" inputmode="decimal"></label>
+      </div>
+      <p id="cOut" class="state"></p>
+      <p class="small">Vstup a stop se předvyplní z aktivního signálu. Ztráta při stopu včetně poplatků (spot 0,10 %, perp 0,055 %) = zvolené % kapitálu.</p>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="vAlerts">
+  <div class="top"><h1>Upozornění</h1><button id="bScan">Skenovat teď</button></div>
+  <div class="pad">
+    <div class="card">
+      <p id="scanInfo" class="small"></p>
+      <button id="bNotif" class="pri" style="width:100%">Povolit upozornění</button>
+      <h3 style="margin-top:12px">Časové rámce ke skenování</h3>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="D"> denní (1D), backtestováno</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="240"> 4 hodiny</label>
+      <label class="toggle"><input type="checkbox" class="scanTf" value="60"> 1 hodina</label>
+      <label class="toggle"><input type="checkbox" id="cShorts"> short signály u perpů (netestované)</label>
+      <p class="small">Spot páry dostávají jen signály ke koupi a prodeji. Perpy i long a short. Signál se počítá jen z uzavřené svíčky.</p>
+    </div>
+    <h2>Historie</h2>
+    <div id="log" class="card"></div>
+  </div>
+</section>
+
+<div id="picker">
+  <div class="top"><button id="bPickClose" aria-label="Zavřít">‹</button><h1>Vybrat páry</h1></div>
+  <div class="seg" id="pickCat"></div>
+  <div class="pad" style="display:grid;gap:8px;padding-bottom:8px">
+    <input type="search" id="pickQ" placeholder="Hledat, např. SOL" autocomplete="off">
+    <button id="bTop">Přidat 10 nejobchodovanějších</button>
+  </div>
+  <div id="pickList"></div>
+</div>
+
+<nav>
+  <button data-v="vPairs" class="on">Páry</button>
+  <button data-v="vChart">Graf</button>
+  <button data-v="vAlerts">Upozornění</button>
+</nav>
+<script src="lightweight-charts.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,424 @@
+{
+'use strict';
+const $ = id => document.getElementById(id);
+const L = window.Logic, fmt = L.fmt;
+const N = window.Native || null; // most do Androidu (v prohlížeči není)
+const COST = 0.0015;
+
+// ---------------------------------------------------------------- nastavení
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sig.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('sig.' + k, JSON.stringify(v)); } catch {} },
+};
+const PERPS = ['SOL', 'NEAR', 'WIF', 'HYPE', 'PUMPFUN', 'UNI', 'POPCAT', 'INJ', 'FARTCOIN', 'WLD', 'TAO', 'LINK', 'FIL', 'ATOM', 'TIA', '1000PEPE', 'SEI', 'PENGU', '1000BONK', 'SUI', 'XRP', 'DOGE', 'BTC'];
+const DEFAULT_WATCH = [
+  { cat: 'spot', sym: 'BTCUSDT', alerts: true }, { cat: 'spot', sym: 'ZECUSDT', alerts: true },
+  ...PERPS.map(s => ({ cat: 'linear', sym: s + 'USDT', alerts: true })),
+];
+const S = {
+  watch: store.get('watch', DEFAULT_WATCH),
+  sel: store.get('sel2', { cat: 'linear', sym: 'BTCUSDT' }),
+  tf: store.get('tf', 'D'),
+  layers: store.get('layers', { ema: true, don: true, sr: true, fvg: true, ob: true, rsi: true }),
+  scanTfs: store.get('scanTfs', ['D']),
+  shorts: store.get('shorts', true),
+  tickers: { spot: {}, linear: {}, inverse: {} },
+  summary: store.get('summary', {}),
+};
+const CAT = { spot: 'Spot', linear: 'Perp USDT', inverse: 'Inverse (USD)' };
+const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['D', '1D'], ['W', '1T']];
+const TF_NAME = Object.fromEntries(TFS);
+const LAYERS = [['ema', 'EMA'], ['don', 'Donchian'], ['sr', 'S/R'], ['fvg', 'FVG'], ['ob', 'OB'], ['rsi', 'RSI']];
+const key = w => w.cat + '|' + w.sym;
+const BELL_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>';
+const BELL_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16zM10 20.5h4M4 4l16 16"/></svg>';
+function saveWatch() {
+  store.set('watch', S.watch);
+  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts }));
+}
+
+// ---------------------------------------------------------------- data z Bybitu
+// V Android aplikaci i přes server.py jde dotaz na /bybit/..., jinak přímo na api.bybit.com.
+const BASES = location.protocol.startsWith('http') ? ['/bybit', 'https://api.bybit.com'] : ['https://api.bybit.com'];
+let base = null;
+async function api(path) {
+  let lastErr;
+  for (const b of (base ? [base] : BASES)) {
+    try {
+      const r = await fetch(b + path, { cache: 'no-store' });
+      const j = await r.json();
+      if (j.retCode !== 0) throw new Error(j.retMsg || 'Chyba Bybit API');
+      base = b; $('err').style.display = 'none';
+      return j.result;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+function netErr(e) { $('err').textContent = 'Nepodařilo se načíst data z Bybitu: ' + (e && e.message || e) + '. Zkontroluj připojení.'; $('err').style.display = 'block'; }
+const cache = {};
+async function klines(cat, sym, tf) {
+  const k0 = `${cat}|${sym}|${tf}`, c = cache[k0];
+  if (c && Date.now() - c.at < 60e3) return c.k;
+  const res = await api(`/v5/market/kline?category=${cat}&symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=1000`);
+  const k = res.list.map(r => ({ t: +r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] })).reverse();
+  cache[k0] = { at: Date.now(), k };
+  return k;
+}
+async function loadTickers(cat) {
+  const res = await api(`/v5/market/tickers?category=${cat}`);
+  const m = {};
+  for (const t of res.list) m[t.symbol] = t;
+  S.tickers[cat] = m;
+  return res.list;
+}
+
+// ---------------------------------------------------------------- pomocné
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const TZ = -new Date().getTimezoneOffset() * 60;
+function dstr(t, withTime) {
+  const d = new Date(t * 1000);
+  return d.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: '2-digit' }) + (withTime ? ' ' + d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : '');
+}
+const num = (x, d = 1) => x.toFixed(d).replace('.', ',');
+function pct(a, b) { return num((a / b - 1) * 100) + ' %'; }
+function prec(p) { return p >= 1000 ? 1 : p >= 10 ? 2 : p >= 1 ? 3 : p >= 0.01 ? 5 : 8; }
+function money(x) { return x >= 1e9 ? num(x / 1e9) + ' mld' : x >= 1e6 ? num(x / 1e6, 0) + ' mil' : num(x / 1e3, 0) + ' tis'; }
+
+// ---------------------------------------------------------------- navigace
+let view = 'vPairs';
+function go(v) {
+  view = v;
+  document.querySelectorAll('.view').forEach(x => x.classList.toggle('show', x.id === v));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === 'vChart') show();
+  if (v === 'vAlerts') renderAlerts();
+}
+document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
+$('bBack').addEventListener('click', () => go('vPairs'));
+window.goBack = () => { if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
+window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf) S.tf = tf; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
+
+// ---------------------------------------------------------------- seznam párů
+function renderPairs() {
+  if (!S.watch.length) { $('pairs').innerHTML = '<p class="empty">Seznam je prázdný. Klepni na „Upravit seznam“.</p>'; return; }
+  $('pairs').innerHTML = ['linear', 'spot', 'inverse'].map(cat => {
+    const ws = S.watch.filter(w => w.cat === cat);
+    if (!ws.length) return '';
+    return `<div class="sec">${CAT[cat]} · ${ws.length}</div>` + ws.map(w => {
+      const t = S.tickers[cat][w.sym], s = S.summary[key(w)];
+      const ch = t ? +t.price24hPcnt * 100 : null;
+      const chips = s ? [
+        s.donL ? '<span class="chip up">trend long</span>' : '', s.donS ? '<span class="chip dn">trend short</span>' : '',
+        s.fvgL ? `<span class="chip ${s.fvgL === 'open' ? 'up' : 'wt'}">FVG long ${s.fvgL === 'open' ? 'v obchodu' : 'limit'}</span>` : '',
+        s.fvgS ? `<span class="chip ${s.fvgS === 'open' ? 'dn' : 'wt'}">FVG short ${s.fvgS === 'open' ? 'v obchodu' : 'limit'}</span>` : '',
+        !s.donL && !s.donS && !s.fvgL && !s.fvgS ? '<span class="chip">bez signálu</span>' : '',
+      ].join('') : '';
+      return `<div class="row" data-k="${esc(key(w))}"><b>${esc(w.sym)}</b>
+        <span class="px">${t ? fmt(+t.lastPrice) : '…'}${ch != null ? `<small class="${ch >= 0 ? 'up' : 'dn'}">${ch >= 0 ? '+' : ''}${num(ch, 2)} %</small>` : ''}</span>
+        <button class="bell ${w.alerts ? 'on' : ''}" data-bell="${esc(key(w))}" aria-label="Upozornění ${esc(w.sym)}">${w.alerts ? BELL_ON : BELL_OFF}</button>
+        <span class="chips">${chips}</span></div>`;
+    }).join('');
+  }).join('');
+}
+$('pairs').addEventListener('click', e => {
+  const b = e.target.closest('[data-bell]');
+  if (b) { const w = S.watch.find(x => key(x) === b.dataset.bell); w.alerts = !w.alerts; saveWatch(); renderPairs(); return; }
+  const r = e.target.closest('[data-k]');
+  if (r) { const [cat, sym] = r.dataset.k.split('|'); window.openPair(cat, sym); }
+});
+async function refreshPrices() {
+  for (const cat of new Set(S.watch.map(w => w.cat))) { try { await loadTickers(cat); } catch (e) { netErr(e); } }
+  renderPairs();
+}
+
+// ---------------------------------------------------------------- výběr párů
+let pickCat = 'linear', pickRows = [];
+$('pickCat').innerHTML = Object.entries(CAT).map(([c, n]) => `<button data-c="${c}">${n}</button>`).join('');
+async function openPicker() {
+  $('picker').classList.add('show');
+  await loadPick();
+}
+function closePicker() { $('picker').classList.remove('show'); saveWatch(); renderPairs(); refreshPrices(); summarize(); }
+async function loadPick() {
+  document.querySelectorAll('#pickCat button').forEach(b => b.classList.toggle('on', b.dataset.c === pickCat));
+  $('pickList').innerHTML = '<p class="empty">Načítám seznam z Bybitu…</p>';
+  try {
+    const list = await loadTickers(pickCat);
+    pickRows = list.filter(t => pickCat === 'inverse' || /USDT$/.test(t.symbol)).sort((a, b) => +b.turnover24h - +a.turnover24h);
+    if (pickCat === 'inverse') pickRows.forEach(t => t.turnover24h = +t.volume24h); // u inverse je objem v USD
+  } catch (e) { $('pickList').innerHTML = `<p class="empty">${esc(e.message || e)}</p>`; return; }
+  renderPick();
+}
+function renderPick() {
+  const q = $('pickQ').value.trim().toUpperCase();
+  const on = new Set(S.watch.filter(w => w.cat === pickCat).map(w => w.sym));
+  const rows = pickRows.filter(t => !q || t.symbol.includes(q)).slice(0, 150);
+  $('pickList').innerHTML = rows.map((t, i) => `<div class="prow"><label><input type="checkbox" data-s="${esc(t.symbol)}" ${on.has(t.symbol) ? 'checked' : ''}>
+    <span><b>${esc(t.symbol)}</b><br><span class="small">objem 24 h ${money(+t.turnover24h)} USD</span></span>
+    <span class="${+t.price24hPcnt >= 0 ? 'up' : 'dn'}" style="text-align:right">${fmt(+t.lastPrice)}<br><small>${num(+t.price24hPcnt * 100, 2)} %</small></span></label></div>`).join('') || '<p class="empty">Nic nenalezeno.</p>';
+}
+$('pickList').addEventListener('change', e => {
+  const s = e.target.dataset.s; if (!s) return;
+  if (e.target.checked) S.watch.push({ cat: pickCat, sym: s, alerts: true });
+  else S.watch = S.watch.filter(w => !(w.cat === pickCat && w.sym === s));
+  saveWatch();
+});
+$('pickCat').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { pickCat = b.dataset.c; loadPick(); } });
+$('pickQ').addEventListener('input', renderPick);
+$('bTop').addEventListener('click', () => {
+  for (const t of pickRows.slice(0, 10)) if (!S.watch.some(w => w.cat === pickCat && w.sym === t.symbol)) S.watch.push({ cat: pickCat, sym: t.symbol, alerts: true });
+  saveWatch(); renderPick();
+});
+$('bEdit').addEventListener('click', openPicker);
+$('bPickClose').addEventListener('click', closePicker);
+
+// ---------------------------------------------------------------- graf
+const chartOpts = {
+  layout: { background: { color: '#0e1116' }, textColor: '#8b95a3' },
+  grid: { vertLines: { color: '#171c24' }, horzLines: { color: '#171c24' } },
+  rightPriceScale: { borderColor: '#252c36' },
+  timeScale: { borderColor: '#252c36', timeVisible: true, rightOffset: 6 },
+  crosshair: { mode: 0 }, autoSize: true,
+};
+const chart = LightweightCharts.createChart($('chart'), chartOpts);
+const candles = chart.addCandlestickSeries({ upColor: '#1fbf75', downColor: '#f0475a', borderVisible: false, wickUpColor: '#1fbf75', wickDownColor: '#f0475a' });
+const vol = chart.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
+chart.priceScale('v').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+const line = (color, w = 1, style = 0) => chart.addLineSeries({ color, lineWidth: w, lineStyle: style, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+const sE20 = line('#7aa7ff'), sE50 = line('#c58cff'), sE200 = line('#ffffff', 2);
+const sDhi = line('#1fbf75', 1, 2), sDlo = line('#f0475a', 1, 2);
+const rsiChart = LightweightCharts.createChart($('rsiBox'), { ...chartOpts, timeScale: { ...chartOpts.timeScale, visible: false } });
+const sRsi = rsiChart.addLineSeries({ color: '#ffb400', lineWidth: 1, priceLineVisible: false });
+[70, 30].forEach(v => sRsi.createPriceLine({ price: v, color: '#3a4554', lineStyle: 2, lineWidth: 1, axisLabelVisible: false }));
+let syncing = false;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !syncing && S.layers.rsi) { syncing = true; rsiChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
+rsiChart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !syncing) { syncing = true; chart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
+let priceLines = [], A = null;
+const showShorts = () => S.sel.cat !== 'spot';
+
+function setData(a) {
+  const k = a.all, T = x => x.t + TZ;
+  candles.applyOptions({ priceFormat: { type: 'price', precision: prec(a.last.c), minMove: 1 / 10 ** prec(a.last.c) } });
+  candles.setData(k.map(x => ({ time: T(x), open: x.o, high: x.h, low: x.l, close: x.c })));
+  vol.setData(k.map(x => ({ time: T(x), value: x.v, color: x.c >= x.o ? 'rgba(31,191,117,.25)' : 'rgba(240,71,90,.25)' })));
+  const ser = (arr, on) => on ? arr.map((v, i) => v == null ? { time: T(a.k[i]) } : { time: T(a.k[i]), value: v }) : [];
+  sE20.setData(ser(a.ema20, S.layers.ema)); sE50.setData(ser(a.ema50, S.layers.ema)); sE200.setData(ser(a.ema200, S.layers.ema));
+  sDhi.setData(ser(a.don.entryHi, S.layers.don)); sDlo.setData(ser(a.don.exitLo, S.layers.don));
+  sRsi.setData(ser(a.rsi, true));
+  $('rsiBox').classList.toggle('hide', !S.layers.rsi);
+  const m = [];
+  for (const e of a.don.events) {
+    if (e.side === 'short' && !showShorts()) continue;
+    const Lg = e.side === 'long', en = e.kind === 'entry';
+    m.push({ time: T(a.k[e.i]), position: (Lg === en) ? 'belowBar' : 'aboveBar', color: Lg ? '#1fbf75' : '#f0475a', shape: (Lg === en) ? 'arrowUp' : 'arrowDown', text: (en ? 'D ' : 'D× ') + (Lg ? 'L' : 'S') });
+  }
+  for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
+    if (side === 'short' && !showShorts()) continue;
+    for (const t of res.trades) {
+      m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: 'F' });
+      if (t.xi != null) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: (t.ret * 100).toFixed(0) + '%' });
+    }
+  }
+  m.sort((x, y) => x.time - y.time);
+  candles.setMarkers(m);
+  priceLines.forEach(p => candles.removePriceLine(p)); priceLines = [];
+  const pl = (price, color, title) => priceLines.push(candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: 0, axisLabelVisible: true }));
+  for (const [res, side] of [[a.fvgLong, 'long'], [a.fvgShort, 'short']]) {
+    if (side === 'short' && !showShorts()) continue;
+    const x = res.open || res.pending;
+    if (!x) continue;
+    pl(x.epx ?? x.entry, '#ffb400', res.open ? 'vstup' : 'limit'); pl(x.stop, '#f0475a', 'stop'); pl(x.target, '#1fbf75', 'cíl');
+  }
+  $('legend').innerHTML = (S.layers.ema ? '<span style="color:#7aa7ff">EMA 20</span> · <span style="color:#c58cff">50</span> · <span style="color:#fff">200</span>' : '') + (S.layers.don ? ' · <span style="color:#1fbf75">55 max</span> · <span style="color:#f0475a">20 min</span>' : '');
+}
+
+const ov = $('ov'), ctx = ov.getContext('2d');
+function drawZones() {
+  requestAnimationFrame(drawZones);
+  if (view !== 'vChart') return;
+  const box = $('chartBox'), dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = box.clientHeight;
+  if (ov.width !== Math.round(W * dpr) || ov.height !== Math.round(H * dpr)) { ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr); ov.style.width = W + 'px'; ov.style.height = H + 'px'; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (!A) return;
+  const right = W - chart.priceScale('right').width();
+  const X = i => chart.timeScale().logicalToCoordinate(i), Y = p => candles.priceToCoordinate(p);
+  ctx.font = '10px system-ui, sans-serif';
+  const rect = (i0, top, bot, fill, stroke, label) => {
+    let x0 = X(i0); const y0 = Y(top), y1 = Y(bot);
+    if (x0 == null || y0 == null || y1 == null) return;
+    x0 = Math.max(0, x0); if (x0 >= right) return;
+    const h = Math.max(2, y1 - y0);
+    ctx.fillStyle = fill; ctx.fillRect(x0, y0, right - x0, h);
+    if (stroke) { ctx.strokeStyle = stroke; ctx.strokeRect(x0 + .5, y0 + .5, right - x0 - 1, h - 1); }
+    if (label) { ctx.fillStyle = stroke || '#aab3bf'; ctx.textAlign = 'right'; ctx.fillText(label, right - 4, y0 + Math.min(h, 12) - 2); }
+  };
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, H); ctx.clip();
+  if (S.layers.sr) for (const l of A.sr) { const pad = (l.hi - l.lo) < l.price * 0.002 ? l.price * 0.001 : 0; rect(l.first, l.hi + pad, l.lo - pad, 'rgba(76,141,255,.10)', 'rgba(76,141,255,.55)', `${l.type === 'support' ? 'S' : 'R'} ${l.touches}×`); }
+  if (S.layers.ob) for (const o of A.obs) rect(o.i, o.top, o.bot, o.side === 'long' ? 'rgba(0,200,200,.12)' : 'rgba(255,140,40,.12)', o.side === 'long' ? 'rgba(0,200,200,.7)' : 'rgba(255,140,40,.7)', o.side === 'long' ? 'OB ↑' : 'OB ↓');
+  if (S.layers.fvg) for (const f of A.fvgs) rect(f.start, f.top, f.bot, f.side === 'long' ? 'rgba(31,191,117,.16)' : 'rgba(240,71,90,.16)', null, f.side === 'long' ? 'FVG ↑' : 'FVG ↓');
+  ctx.restore();
+}
+requestAnimationFrame(drawZones);
+
+// ---------------------------------------------------------------- karty
+const BT = {
+  don: 'Backtest BTC 1D 2018–2026 (long): CAGR 23 %, Sharpe 0,72, max. propad −53 %, ~2,5 obchodu/rok.',
+  fvg: 'Backtest BTC 1D 2018–2026 (long, cíl 2R): CAGR 14 %, Sharpe 0,77, max. propad −25 %, ~17 obchodů/rok, úspěšnost 33 %. Citlivé na poplatky.',
+};
+function sideStats(a, side) {
+  let eq = 1, n = 0, open = null;
+  for (const e of a.don.events.filter(e => e.side === side)) {
+    if (e.kind === 'entry') open = e.price;
+    else if (open) { eq *= (side === 'long' ? e.price / open : open / e.price) * (1 - COST) ** 2; n++; open = null; }
+  }
+  if (open) { eq *= (side === 'long' ? a.lastClosed.c / open : open / a.lastClosed.c) * (1 - COST) ** 2; n++; }
+  const ft = (side === 'long' ? a.fvgLong : a.fvgShort).trades.filter(t => t.xi != null);
+  return { don: { n, r: eq - 1 }, fvg: { n: ft.length, r: ft.reduce((e, t) => e * (1 + t.ret - 2 * COST), 1) - 1, win: ft.length ? ft.filter(t => t.ret > 2 * COST).length / ft.length : 0 } };
+}
+const hist = (r, n) => `<span class="${r >= 0 ? 'up' : 'dn'}">${num(r * 100, 0)} %</span> za ${n} obchodů`;
+function donCard(a, side) {
+  const k = a.k, i = k.length - 1, last = a.lastClosed.c, Lg = side === 'long', st = sideStats(a, side);
+  const hi55 = Math.max(...k.slice(-55).map(x => x.h)), lo55 = Math.min(...k.slice(-55).map(x => x.l));
+  const hi20 = Math.max(...k.slice(-20).map(x => x.h)), lo20 = Math.min(...k.slice(-20).map(x => x.l));
+  const inPos = Lg ? a.don.long : a.don.short;
+  const ev = [...a.don.events].reverse().find(e => e.side === side);
+  const spot = S.sel.cat === 'spot';
+  const body = inPos
+    ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>`
+    : `<div class="state">Mimo trh, čekat</div><p>${Lg ? (spot ? 'Koupit' : 'Long') : 'Short'}, až se svíčka zavře ${Lg ? 'nad' : 'pod'} <b>${fmt(Lg ? hi55 : lo55)}</b> (${pct(Lg ? hi55 : lo55, last)} od ceny). Stop/výstup: close ${Lg ? 'pod' : 'nad'} 20svíčkovým ${Lg ? 'minimem' : 'maximem'}.</p>`;
+  return `<div class="card"><h3>Donchian 55/20 ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
+    ${Lg ? `<p class="small">${BT.don}</p>` : ''}<p class="small">Na tomto páru a rámci od ${dstr(k[0].t)}: ${hist(st.don.r, st.don.n)}.</p></div>`;
+}
+function fvgCard(a, side) {
+  const k = a.k, i = k.length - 1, Lg = side === 'long', f = Lg ? a.fvgLong : a.fvgShort, st = sideStats(a, side);
+  let body = `<div class="state">Žádný aktivní setup</div><p>Čeká se na novou ${Lg ? 'býčí' : 'medvědí'} FVG (mezera větší než 0,4 %).</p>`;
+  if (f.open) body = `<div class="state ${Lg ? 'up' : 'dn'}">V obchodu ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[f.open.ei].t)}</div><p>Vstup ${fmt(f.open.epx)}, stop <b>${fmt(f.open.stop)}</b>, cíl <b>${fmt(f.open.target)}</b>. Zavřít nejpozději ${f.open.expiresI - i} svíček od teď.</p>`;
+  else if (f.pending) body = `<div class="state" style="color:var(--warn)">Limit ${Lg ? 'buy' : 'sell'} ${fmt(f.pending.entry)}</div><p>Stop <b>${fmt(f.pending.stop)}</b>, cíl <b>${fmt(f.pending.target)}</b>. Platí ještě ${f.pending.expiresI - i} svíček.</p>`;
+  const recent = f.trades.filter(t => t.xi != null).slice(-3).reverse().map(t => `<tr><td>${dstr(k[t.ei].t)} → ${t.why}</td><td class="${t.ret > 0 ? 'up' : 'dn'}">${num(t.ret * 100)} %</td></tr>`).join('');
+  return `<div class="card"><h3>FVG pullback ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
+    ${recent ? `<table>${recent}</table>` : ''}${Lg ? `<p class="small">${BT.fvg}</p>` : ''}<p class="small">Na tomto páru a rámci: ${hist(st.fvg.r, st.fvg.n)}, úspěšnost ${num(st.fvg.win * 100, 0)} %.</p></div>`;
+}
+function renderCards(a) {
+  const i = a.k.length - 1, last = a.lastClosed.c;
+  const ctxRow = a.trendUp == null ? 'Málo dat pro EMA 200.' : `Cena je <b class="${a.trendUp ? 'up' : 'dn'}">${a.trendUp ? 'nad' : 'pod'}</b> EMA 200, RSI ${a.rsi[i] != null ? a.rsi[i].toFixed(0) : '–'}.`;
+  $('cards').innerHTML = (S.tf !== 'D' ? `<p class="small" style="color:var(--warn)">Backtest byl na denních svíčkách. Na ${TF_NAME[S.tf]} bude víc obchodů a poplatky ukrojí víc.</p>` : '')
+    + donCard(a, 'long') + fvgCard(a, 'long')
+    + (showShorts() ? donCard(a, 'short') + fvgCard(a, 'short') : '')
+    + `<div class="card"><h3>Zóny a kontext <span class="badge vis">jen vizuální</span></h3><p>${ctxRow}</p>
+    <p class="small">S/R (modře, počet dotyků), order blocky a nevyplněné FVG jsou orientační. Pravidla „order block + BOS“ a „liquidity sweep“ v backtestu prodělávala, signály z nich nejsou.</p>
+    ${a.sr.length ? `<table>${a.sr.slice().sort((x, y) => y.price - x.price).map(l => `<tr><td>${l.type === 'support' ? 'Support' : 'Rezistence'} (${l.touches}×)</td><td>${fmt(l.price)} <span class="mute">${pct(l.price, last)}</span></td></tr>`).join('')}</table>` : ''}</div>`;
+  const f = a.fvgLong.open || a.fvgLong.pending || (showShorts() && (a.fvgShort.open || a.fvgShort.pending));
+  const lo20 = Math.min(...a.k.slice(-20).map(x => x.l)), hi55 = Math.max(...a.k.slice(-55).map(x => x.h));
+  if (f) { $('cEntry').value = +(f.epx ?? f.entry).toPrecision(6); $('cStop').value = +f.stop.toPrecision(6); }
+  else { $('cEntry').value = +(a.don.long ? last : hi55).toPrecision(6); $('cStop').value = +lo20.toPrecision(6); }
+  calc();
+}
+function calc() {
+  const fee = S.sel.cat === 'spot' ? 0.1 : 0.055;
+  const r = L.positionSize({ capital: +$('cCap').value, riskPct: +$('cRisk').value, entry: +$('cEntry').value, stop: +$('cStop').value, feePct: fee });
+  if (!r) { $('cOut').textContent = 'Zadej vstup a stop.'; return; }
+  const cap = +$('cCap').value;
+  $('cOut').innerHTML = `${+r.qty.toPrecision(4)} ks za ${fmt(r.notional)} USD<br><span class="small">Riziko ${num(r.risk, 2)} USD, stop ${num(r.stopPct)} % od vstupu${r.notional > cap ? (S.sel.cat === 'spot' ? '. Pozice je větší než kapitál, na spotu vezmi menší.' : `. Potřebná páka ${num(r.lev)}×.`) : ''}</span>`;
+}
+['cCap', 'cRisk', 'cEntry', 'cStop'].forEach(id => $(id).addEventListener('input', () => { store.set(id, $(id).value); calc(); }));
+['cCap', 'cRisk'].forEach(id => { const v = store.get(id, null); if (v != null) $(id).value = v; });
+
+// ---------------------------------------------------------------- přepínače grafu
+$('tfs').innerHTML = TFS.map(([v, n]) => `<button data-tf="${v}">${n}</button>`).join('');
+$('layers').innerHTML = LAYERS.map(([v, n]) => `<button data-l="${v}">${n}</button>`).join('');
+function syncButtons() {
+  document.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === S.tf));
+  document.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('on', !!S.layers[b.dataset.l]));
+}
+$('tfs').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { S.tf = b.dataset.tf; store.set('tf', S.tf); syncButtons(); show(); } });
+$('layers').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { S.layers[b.dataset.l] = !S.layers[b.dataset.l]; store.set('layers', S.layers); syncButtons(); if (A) { setData(A); renderCards(A); } } });
+
+let showId = 0;
+async function show() {
+  const id = ++showId, sel = S.sel;
+  $('sym').textContent = sel.sym; $('catBadge').textContent = CAT[sel.cat] + ' · ' + TF_NAME[S.tf];
+  try {
+    const k = await klines(sel.cat, sel.sym, S.tf);
+    if (id !== showId) return;
+    if (k.length < 60) { $('cards').innerHTML = '<p class="mute">Na tomto páru je málo svíček.</p>'; return; }
+    const first = !A || A.key !== key(sel) + S.tf;
+    A = L.analyze(k); A.key = key(sel) + S.tf;
+    setData(A); renderCards(A);
+    if (first) { const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - 90, to: k.length + 5 }); fit(); setTimeout(fit, 80); }
+  } catch (e) { if (id === showId) { netErr(e); $('cards').innerHTML = `<p class="dn">${esc(e.message || e)}</p>`; } }
+}
+
+// ---------------------------------------------------------------- souhrn pro seznam (stav signálů)
+let summarizing = false;
+async function summarize() {
+  if (summarizing) return; summarizing = true;
+  try {
+    for (const w of S.watch.slice()) {
+      try {
+        const a = L.analyze(await klines(w.cat, w.sym, 'D'));
+        const sh = w.cat !== 'spot';
+        const st = r => r.open ? 'open' : r.pending ? 'pending' : null;
+        S.summary[key(w)] = { donL: a.don.long, donS: sh && a.don.short, fvgL: st(a.fvgLong), fvgS: sh ? st(a.fvgShort) : null };
+        if (!N) browserAlerts(w, 'D', a);
+        renderPairs();
+      } catch {}
+    }
+    if (!N) for (const tf of S.scanTfs.filter(t => t !== 'D')) for (const w of S.watch) { try { browserAlerts(w, tf, L.analyze(await klines(w.cat, w.sym, tf))); } catch {} }
+    store.set('summary', S.summary);
+  } finally { summarizing = false; }
+}
+
+// ---------------------------------------------------------------- upozornění
+// V Androidu hlídá signály aplikace na pozadí (Java). V prohlížeči jen otevřená stránka.
+const seen = store.get('seen', {});
+let blog = store.get('log', []);
+function browserAlerts(w, tf, a) {
+  if (!w.alerts || !S.scanTfs.includes(tf)) return;
+  for (const al of a.alerts) {
+    if (al.id.includes('short') && (w.cat === 'spot' || !S.shorts)) continue;
+    const k0 = `${key(w)}|${tf}|${al.id}|${al.t}`;
+    if (seen[k0]) continue;
+    seen[k0] = Date.now(); store.set('seen', seen);
+    const text = `${w.sym} ${TF_NAME[tf]}: ${al.title}`;
+    blog.unshift({ at: Date.now(), text, tested: al.tested, cat: w.cat, sym: w.sym, tf }); blog = blog.slice(0, 100); store.set('log', blog);
+    try { if (Notification.permission === 'granted') new Notification('Signál ' + w.sym, { body: text }); } catch {}
+  }
+}
+function renderAlerts() {
+  document.querySelectorAll('.scanTf').forEach(c => c.checked = S.scanTfs.includes(c.value));
+  $('cShorts').checked = S.shorts;
+  let log = blog, info = 'V prohlížeči se kontroluje jen při otevřené stránce.';
+  if (N) {
+    try { log = JSON.parse(N.getLog()); } catch { log = []; }
+    try {
+      const st = JSON.parse(N.getStatus());
+      info = `Aplikace kontroluje signály na pozadí zhruba každých 15 minut, i když je zavřená. Android to může při úspoře baterie zdržet. ${st.lastScan ? 'Poslední kontrola: ' + dstr(st.lastScan / 1000, true) + (st.lastError ? ` (chyba: ${esc(st.lastError)})` : '') + '.' : 'Zatím neproběhla žádná kontrola.'}`;
+      $('bNotif').textContent = st.notif ? 'Upozornění jsou povolená' : 'Povolit upozornění';
+      $('bNotif').classList.toggle('pri', !st.notif);
+    } catch {}
+  } else {
+    const g = 'Notification' in window && Notification.permission === 'granted';
+    $('bNotif').textContent = g ? 'Upozornění jsou povolená' : 'Povolit upozornění';
+  }
+  $('scanInfo').innerHTML = info;
+  $('log').innerHTML = log.length ? log.map(l => `<div class="it" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)}</time>${esc(l.text)} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : '<p class="mute">Zatím žádné signály.</p>';
+}
+$('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
+document.querySelectorAll('.scanTf').forEach(c => c.addEventListener('change', () => { S.scanTfs = [...document.querySelectorAll('.scanTf:checked')].map(x => x.value); store.set('scanTfs', S.scanTfs); saveWatch(); }));
+$('cShorts').addEventListener('change', () => { S.shorts = $('cShorts').checked; store.set('shorts', S.shorts); saveWatch(); });
+$('bNotif').addEventListener('click', async () => {
+  if (N) { N.requestNotif(); setTimeout(renderAlerts, 1500); return; }
+  if ('Notification' in window) { await Notification.requestPermission().catch(() => {}); renderAlerts(); }
+});
+$('bScan').addEventListener('click', () => {
+  $('bScan').textContent = 'Kontroluji…';
+  if (N) N.scanNow(); else summarize().then(window.onScanDone);
+});
+window.onScanDone = () => { $('bScan').textContent = 'Skenovat teď'; renderAlerts(); };
+
+// ---------------------------------------------------------------- start
+syncButtons(); renderPairs(); saveWatch();
+refreshPrices().then(summarize);
+setInterval(() => { if (!document.hidden) { refreshPrices(); if (view === 'vChart') show(); } }, 60e3);
+setInterval(() => { if (!document.hidden) summarize(); }, 5 * 60e3);
+}
