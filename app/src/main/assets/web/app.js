@@ -364,7 +364,7 @@ function setData(a) {
     if (d) {
       divMain[j].applyOptions({ color: col }); divRsi[j].applyOptions({ color: col });
       divMain[j].setData([{ time: T(a.k[d.a]), value: d.pa }, { time: T(a.k[d.b]), value: d.pb }]);
-      divRsi[j].setData([{ time: T(a.k[d.a]), value: d.ra }, { time: T(a.k[d.b]), value: d.rb }]);
+      divRsi[j].setData([{ time: T(a.k[d.ia]), value: d.ra }, { time: T(a.k[d.ib]), value: d.rb }]);
       m.push({ time: T(a.k[d.b]), position: d.type === 'bull' ? 'belowBar' : 'aboveBar', color: col, shape: 'circle', text: d.type === 'bull' ? 'bull div' : 'bear div' });
     } else { divMain[j].setData([]); divRsi[j].setData([]); }
   }

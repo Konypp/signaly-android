@@ -134,17 +134,40 @@
   // Klasická RSI divergence mezi dvěma po sobě jdoucími swingy (pivot ±w).
   // Bull: cena nižší low, RSI vyšší low (a RSI v dolní polovině). Bear: cena vyšší high, RSI nižší high (RSI v horní polovině).
   // Pivot je potvrzený až w svíček po něm. Jen vizuální, netestováno.
+  // Klasická RSI divergence mezi dvěma po sobě jdoucími swingy ceny (pivot ±w).
+  // RSI se bere v jeho vlastním extrému u swingu (okno ±w svíček), ne jen na svíčce swingu ceny,
+  // aby čára v RSI vedla mezi skutečnými vrcholy/dny RSI.
+  // Bull: cena nižší low, RSI vyšší low (RSI v dolní polovině). Bear: cena vyšší high, RSI nižší high (RSI v horní polovině).
+  // Pivot je potvrzený až w svíček po něm. Jen vizuální, netestováno.
   function divergences(k, r, w = 3, minGap = 5, maxGap = 60) {
     const { hs, ls } = pivots(k, w), out = [];
-    for (let j = 1; j < ls.length; j++) {
-      const a = ls[j - 1], b = ls[j], gap = b.i - a.i;
-      if (gap < minGap || gap > maxGap || r[a.i] == null || r[b.i] == null) continue;
-      if (b.p < a.p && r[b.i] > r[a.i] && Math.min(r[a.i], r[b.i]) < 45) out.push({ type: 'bull', a: a.i, b: b.i, pa: a.p, pb: b.p, ra: r[a.i], rb: r[b.i] });
-    }
-    for (let j = 1; j < hs.length; j++) {
-      const a = hs[j - 1], b = hs[j], gap = b.i - a.i;
-      if (gap < minGap || gap > maxGap || r[a.i] == null || r[b.i] == null) continue;
-      if (b.p > a.p && r[b.i] < r[a.i] && Math.max(r[a.i], r[b.i]) > 55) out.push({ type: 'bear', a: a.i, b: b.i, pa: a.p, pb: b.p, ra: r[a.i], rb: r[b.i] });
+    const ext = (i, hi) => {
+      let bi = null;
+      for (let j = Math.max(0, i - w); j <= Math.min(r.length - 1, i + w); j++) {
+        if (r[j] == null) continue;
+        if (bi == null || (hi ? r[j] > r[bi] : r[j] < r[bi])) bi = j;
+      }
+      return bi;
+    };
+    for (const [list, hi] of [[ls, false], [hs, true]]) {
+      for (let j = 1; j < list.length; j++) {
+        const a = list[j - 1], b = list[j], gap = b.i - a.i;
+        if (gap < minGap || gap > maxGap) continue;
+        const ia = ext(a.i, hi), ib = ext(b.i, hi);
+        if (ia == null || ib == null || ib <= ia) continue;
+        const loc = i => [i - 1, i + 1].every(x => r[x] == null || (hi ? r[i] >= r[x] : r[i] <= r[x]));
+        if (!loc(ia) || !loc(ib)) continue; // extrém RSI musí být jeho vlastní vrchol / dno
+        const ra = r[ia], rb = r[ib];
+        // RSI mezi oběma body nesmí čáru prorazit (jinak to nejsou dva navazující vrcholy/dny RSI)
+        let clean = true;
+        for (let x = ia + 1; x < ib && clean; x++) {
+          const lv = ra + (rb - ra) * (x - ia) / (ib - ia);
+          if (r[x] != null && (hi ? r[x] > lv + 0.5 : r[x] < lv - 0.5)) clean = false;
+        }
+        if (!clean) continue;
+        if (!hi && b.p < a.p && rb > ra && Math.min(ra, rb) < 45) out.push({ type: 'bull', a: a.i, b: b.i, pa: a.p, pb: b.p, ia, ib, ra, rb });
+        if (hi && b.p > a.p && rb < ra && Math.max(ra, rb) > 55) out.push({ type: 'bear', a: a.i, b: b.i, pa: a.p, pb: b.p, ia, ib, ra, rb });
+      }
     }
     return out.sort((x, y) => x.b - y.b);
   }
