@@ -113,7 +113,7 @@ public final class Scanner {
                                             .put("cat", cat).put("sym", sym).put("price", a.price).put("dir", L ? "below" : "above")
                                             .put("note", "Auto: vstup FVG " + (cat.equals("spot") ? "nákup" : (L ? "long" : "short")) + " " + tfName(tf))
                                             .put("created", now).put("expires", (a.t + (Signals.WAIT + 1) * tfSec) * 1000L).put("auto", true)
-                                            .put("side", L ? "long" : "short").put("act", cat.equals("spot") ? (L ? "buy" : "sell") : (L ? "long" : "short")));
+                                            .put("side", L ? "long" : "short").put("tf", tf).put("act", cat.equals("spot") ? (L ? "buy" : "sell") : (L ? "long" : "short")));
                                 }
                             }
                         } catch (Exception ex) {

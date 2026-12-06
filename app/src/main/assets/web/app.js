@@ -530,16 +530,21 @@ function donCard(a, side) {
   const body = inPos
     ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>`
     : `<div class="state">Mimo trh, čekat</div><p>${Lg ? (spot ? 'Koupit' : 'Long') : 'Short'}, až se svíčka zavře ${Lg ? 'nad' : 'pod'} <b>${fmt(Lg ? hi55 : lo55)}</b> (${pct(Lg ? hi55 : lo55, last)} od ceny). Stop/výstup: close ${Lg ? 'pod' : 'nad'} 20svíčkovým ${Lg ? 'minimem' : 'maximem'}.</p>`;
-  return `<div class="card"><h3>${hzTag(hzOf(S.tf))} Donchian 55/20 ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
+  return `<div class="card"><h3>${hzTag(hzOf(S.tf))} Donchian 55/20 ${Lg ? 'long' : 'short'} · ${TF_NAME[S.tf]} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
     ${Lg ? `<p class="small">${BT.don}</p>` : ''}<p class="small">Na tomto páru a rámci od ${dstr(k[0].t)}: ${hist(st.don.r, st.don.n)}.</p></div>`;
 }
 function fvgCard(a, side) {
   const k = a.k, i = k.length - 1, Lg = side === 'long', f = Lg ? a.fvgLong : a.fvgShort, st = sideStats(a, side);
   let body = `<div class="state">Žádný aktivní setup</div><p>Čeká se na novou ${Lg ? 'býčí' : 'medvědí'} FVG (mezera větší než 0,4 %).</p>`;
   if (f.open) body = `<div class="state ${Lg ? 'up' : 'dn'}">V obchodu ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[f.open.ei].t)}</div><p>Vstup ${fmt(f.open.epx)}, stop <b>${fmt(f.open.stop)}</b>, cíl <b>${fmt(f.open.target)}</b>. Zavřít nejpozději ${f.open.expiresI - i} svíček od teď.</p>`;
-  else if (f.pending) body = `<div class="state" style="color:var(--warn)">Limit ${Lg ? 'buy' : 'sell'} ${fmt(f.pending.entry)}</div><p>Stop <b>${fmt(f.pending.stop)}</b>, cíl <b>${fmt(f.pending.target)}</b>. Platí ještě ${f.pending.expiresI - i} svíček.</p>`;
+  else if (f.pending) {
+    // signál se počítá z uzavřených svíček; živá (neuzavřená) svíčka už mohla limit zasáhnout
+    const lv = a.last, hit = lv && (Lg ? lv.l <= f.pending.entry : lv.h >= f.pending.entry);
+    body = `<div class="state" style="color:var(--warn)">Limit ${Lg ? 'buy' : 'sell'} ${fmt(f.pending.entry)}</div><p>Stop <b>${fmt(f.pending.stop)}</b>, cíl <b>${fmt(f.pending.target)}</b>. Platí ještě ${f.pending.expiresI - i} svíček.</p>`
+      + (hit ? `<p class="small" style="color:var(--warn)">Aktuální (neuzavřená) svíčka už limit ${fmt(f.pending.entry)} zasáhla, cena je teď ${fmt(lv.c)}. Vstup se potvrdí po jejím zavření.</p>` : '');
+  }
   const recent = f.trades.filter(t => t.xi != null).slice(-3).reverse().map(t => `<tr><td>${dstr(k[t.ei].t)} → ${t.why}</td><td class="${t.ret > 0 ? 'up' : 'dn'}">${num(t.ret * 100)} %</td></tr>`).join('');
-  return `<div class="card"><h3>${hzTag(hzOf(S.tf))} FVG pullback ${Lg ? 'long' : 'short'} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
+  return `<div class="card"><h3>${hzTag(hzOf(S.tf))} FVG pullback ${Lg ? 'long' : 'short'} · ${TF_NAME[S.tf]} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
     ${recent ? `<table>${recent}</table>` : ''}${Lg ? `<p class="small">${BT.fvg}</p>` : ''}<p class="small">Na tomto páru a rámci: ${hist(st.fvg.r, st.fvg.n)}, úspěšnost ${num(st.fvg.win * 100, 0)} %.</p></div>`;
 }
 async function sbData(cat, sym) {
@@ -733,7 +738,7 @@ function fillAct(sel, cat, val) {
   sel.value = val ?? actsFor(cat)[0];
 }
 const actTag = a => { const t = actOf(a); return t ? `<span class="sd ${t === 'buy' || t === 'long' ? 'sd-l' : 'sd-s'}">${ACT[t].toUpperCase()}</span> ` : ''; };
-function alarmText(a) { return `${actTag(a)}${a.auto ? '<span class="hzt">auto</span> ' : ''}${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}${a.auto && !a.done && a.expires ? ` <span class="mute small">(platí do ${dstr(a.expires / 1000, true)})</span>` : ''}`; }
+function alarmText(a) { return `${actTag(a)}${a.auto ? '<span class="hzt">auto</span> ' : ''}${a.auto && a.tf ? `<span class="hzt h-${hzOf(a.tf)}">${TF_NAME[a.tf]}</span> ` : ''}${ALARM_DIR[a.dir]} ${fmt(a.price)}${a.note ? ' · ' + esc(a.note) : ''}${a.auto && !a.done && a.expires ? ` <span class="mute small">(platí do ${dstr(a.expires / 1000, true)})</span>` : ''}`; }
 function alarmItem(a, withSym) {
   return `<div class="it al" data-al="${esc(a.id)}"><span>${withSym ? `<b>${esc(a.sym)}</b> ` : ''}${alarmText(a)}
     <time>${a.done ? 'spuštěno ' + dstr(a.done / 1000, true) : 'nastaveno ' + dstr(a.created / 1000, true)}</time></span>
