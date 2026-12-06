@@ -297,6 +297,23 @@ const chartOpts = {
 };
 const chart = LightweightCharts.createChart($('chart'), chartOpts);
 const candles = chart.addCandlestickSeries({ upColor: '#1fbf75', downColor: '#f0475a', borderVisible: false, wickUpColor: '#1fbf75', wickDownColor: '#f0475a' });
+// ---- vzhled grafu (barvy svíček, pozadí, mřížka, objem)
+const THEMES = {
+  'Výchozí': { up: '#1fbf75', dn: '#f0475a', wu: '#1fbf75', wd: '#f0475a', bg: '#0e1116', hollow: false, grid: true, vol: true },
+  'Klasické': { up: '#26a69a', dn: '#ef5350', wu: '#26a69a', wd: '#ef5350', bg: '#131722', hollow: false, grid: true, vol: true },
+  'Modrá / oranžová': { up: '#2e8cff', dn: '#ff8a1f', wu: '#2e8cff', wd: '#ff8a1f', bg: '#0e1116', hollow: false, grid: true, vol: true },
+  'Černobílé': { up: '#e6e9ee', dn: '#5b6573', wu: '#e6e9ee', wd: '#5b6573', bg: '#000000', hollow: true, grid: false, vol: false },
+};
+let TH = { ...THEMES['Výchozí'], ...store.get('theme', {}) };
+const hexA = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+const volCol = x => x.c >= x.o ? hexA(TH.up, .25) : hexA(TH.dn, .25);
+function applyTheme() {
+  candles.applyOptions({ upColor: TH.hollow ? 'rgba(0,0,0,0)' : TH.up, downColor: TH.dn, borderVisible: TH.hollow, borderUpColor: TH.up, borderDownColor: TH.dn, wickUpColor: TH.wu, wickDownColor: TH.wd });
+  const g = { vertLines: { color: TH.grid ? '#171c24' : 'rgba(0,0,0,0)' }, horzLines: { color: TH.grid ? '#171c24' : 'rgba(0,0,0,0)' } };
+  for (const c of [chart, rsiChart]) c.applyOptions({ layout: { background: { color: TH.bg } }, grid: g });
+  if (typeof vol !== 'undefined') vol.applyOptions({ visible: TH.vol });
+  if (typeof A !== 'undefined' && A) setData(A);
+}
 const vol = chart.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
 chart.priceScale('v').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
 const line = (color, w = 1, style = 0) => chart.addLineSeries({ color, lineWidth: w, lineStyle: style, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
@@ -325,7 +342,7 @@ function setData(a) {
   const k = a.all, T = x => x.t + TZ;
   candles.applyOptions({ priceFormat: { type: 'price', precision: prec(a.last.c), minMove: 1 / 10 ** prec(a.last.c) } });
   candles.setData(k.map(x => ({ time: T(x), open: x.o, high: x.h, low: x.l, close: x.c })));
-  vol.setData(k.map(x => ({ time: T(x), value: x.v, color: x.c >= x.o ? 'rgba(31,191,117,.25)' : 'rgba(240,71,90,.25)' })));
+  vol.setData(k.map(x => ({ time: T(x), value: x.v, color: volCol(x) })));
   const ser = (arr, on) => on ? arr.map((v, i) => v == null ? { time: T(a.k[i]) } : { time: T(a.k[i]), value: v }) : [];
   sE20.setData(ser(a.ema20, S.layers.ema)); sE50.setData(ser(a.ema50, S.layers.ema)); sE200.setData(ser(a.ema200, S.layers.ema200));
   sDhi.setData(ser(a.don.entryHi, S.layers.don)); sDlo.setData(ser(a.don.exitLo, S.layers.don));
@@ -686,7 +703,7 @@ function liveCandle(d) {
   if (t === last.t) Object.assign(last, c);
   else { all.push(c); closed = true; } // předchozí svíčka se zavřela
   candles.update({ time: t + TZ, open: c.o, high: c.h, low: c.l, close: c.c });
-  vol.update({ time: t + TZ, value: c.v, color: c.c >= c.o ? 'rgba(31,191,117,.25)' : 'rgba(240,71,90,.25)' });
+  vol.update({ time: t + TZ, value: c.v, color: volCol(c) });
   A.last = all[all.length - 1];
   $('livePx').textContent = fmt(c.c);
   $('livePx').className = 'livePx ' + (c.c >= c.o ? 'up' : 'dn');
@@ -1030,4 +1047,15 @@ syncButtons(); renderPairs(); saveWatch();
 refreshPrices().then(summarize);
 setInterval(() => { if (!document.hidden) { refreshPrices(); if (view === 'vChart' && !live.ok) show(); } }, 60e3);
 setInterval(() => { if (!document.hidden) summarize(); }, 5 * 60e3);
+// ---------------------------------------------------------------- nastavení vzhledu
+function syncTheme() {
+  $('colUp').value = TH.up; $('colDn').value = TH.dn; $('colWickUp').value = TH.wu; $('colWickDn').value = TH.wd; $('colBg').value = TH.bg;
+  $('cHollow').checked = TH.hollow; $('cGrid').checked = TH.grid; $('cVol').checked = TH.vol;
+  $('themePre').innerHTML = Object.keys(THEMES).map(n => `<button data-th="${esc(n)}">${esc(n)}</button>`).join('');
+}
+function setTheme(t) { TH = { ...TH, ...t }; store.set('theme', TH); applyTheme(); syncTheme(); }
+$('themePre').addEventListener('click', e => { const b = e.target.closest('[data-th]'); if (b) { setTheme(THEMES[b.dataset.th]); showToast('Vzhled: ' + b.dataset.th); } });
+[['colUp', 'up'], ['colDn', 'dn'], ['colWickUp', 'wu'], ['colWickDn', 'wd'], ['colBg', 'bg']].forEach(([id, k]) => $(id).addEventListener('input', () => setTheme({ [k]: $(id).value })));
+[['cHollow', 'hollow'], ['cGrid', 'grid'], ['cVol', 'vol']].forEach(([id, k]) => $(id).addEventListener('change', () => setTheme({ [k]: $(id).checked })));
+syncTheme(); applyTheme();
 }
