@@ -964,7 +964,7 @@ async function validateLog(log) {
   } finally { validating = false; }
   if (view === 'vAlerts' || view === 'vSignals' || view === 'vAlarms') renderAlerts();
 }
-let onlyValid = store.get('onlyValid', true), logS = store.get('logS', 'all');
+let onlyValid = store.get('onlyValid', true), logS = store.get('logS', 'all'), logP = store.get('logP', 'all');
 function renderAlerts() {
   document.querySelectorAll('.scanTf').forEach(c => c.checked = S.scanTfs.includes(c.value));
   $('cShorts').checked = S.shorts; $('cSb').checked = S.sb; $('cAutoAl').checked = S.autoAlarm;
@@ -990,7 +990,15 @@ function renderAlerts() {
   if (Date.now() - logValidAt > 120e3 && !validating) validateLog(log);
   const isOk = l => l.h !== 'a' && logValid.get(lkey(l)) === true;
   const sideOf = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
-  const base0 = onlyValid ? log.filter(isOk) : log;
+  const baseV = onlyValid ? log.filter(isOk) : log;
+  // výběr páru: páry ze seznamu + páry, které mají nějaký signál v historii
+  const pk = l => l.cat + '|' + l.sym;
+  const pairs = [...new Set([...S.watch.map(key), ...log.filter(l => l.h !== 'a').map(pk)])];
+  if (logP !== 'all' && !pairs.includes(logP)) logP = 'all';
+  const cntP = k => baseV.filter(l => pk(l) === k).length;
+  $('logP').innerHTML = `<option value="all">Všechny páry (${baseV.length})</option>` + pairs.map(k => { const [c, sy] = k.split('|'); return `<option value="${esc(k)}">${esc(sy)}${c === 'spot' ? ' spot' : ''} (${cntP(k)})</option>`; }).join('');
+  $('logP').value = logP;
+  const base0 = logP === 'all' ? baseV : baseV.filter(l => pk(l) === logP);
   const cntS = sd => base0.filter(l => sd === 'all' || sideOf(l) === sd).length;
   $('logS').innerHTML = [['all', 'Long i short'], ['long', 'Jen long'], ['short', 'Jen short']].map(([v, n]) => `<button data-sd="${v}" class="${logS === v ? 'on' : ''}">${n} ${cntS(v)}</button>`).join('');
   const base = logS === 'all' ? base0 : base0.filter(l => sideOf(l) === logS);
@@ -1006,6 +1014,7 @@ function renderAlerts() {
 }
 
 $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });
+$('logP').addEventListener('change', () => { logP = $('logP').value; store.set('logP', logP); renderAlerts(); });
 $('logS').addEventListener('click', e => { const b = e.target.closest('[data-sd]'); if (b) { logS = b.dataset.sd; store.set('logS', logS); renderAlerts(); } });
 $('logF').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { logF = b.dataset.h; store.set('logF', logF); renderAlerts(); } });
 $('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
