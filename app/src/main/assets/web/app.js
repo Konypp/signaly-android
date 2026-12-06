@@ -964,7 +964,7 @@ async function validateLog(log) {
   } finally { validating = false; }
   if (view === 'vAlerts' || view === 'vSignals' || view === 'vAlarms') renderAlerts();
 }
-let onlyValid = store.get('onlyValid', true);
+let onlyValid = store.get('onlyValid', true), logS = store.get('logS', 'all');
 function renderAlerts() {
   document.querySelectorAll('.scanTf').forEach(c => c.checked = S.scanTfs.includes(c.value));
   $('cShorts').checked = S.shorts; $('cSb').checked = S.sb; $('cAutoAl').checked = S.autoAlarm;
@@ -989,19 +989,24 @@ function renderAlerts() {
   for (const l of log) if (!l.h) l.h = isAlarm(l) ? 'a' : hzOf(l.tf);
   if (Date.now() - logValidAt > 120e3 && !validating) validateLog(log);
   const isOk = l => l.h !== 'a' && logValid.get(lkey(l)) === true;
-  const base = onlyValid ? log.filter(isOk) : log;
+  const sideOf = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
+  const base0 = onlyValid ? log.filter(isOk) : log;
+  const cntS = sd => base0.filter(l => sd === 'all' || sideOf(l) === sd).length;
+  $('logS').innerHTML = [['all', 'Long i short'], ['long', 'Jen long'], ['short', 'Jen short']].map(([v, n]) => `<button data-sd="${v}" class="${logS === v ? 'on' : ''}">${n} ${cntS(v)}</button>`).join('');
+  const base = logS === 'all' ? base0 : base0.filter(l => sideOf(l) === logS);
   const cnt = h => base.filter(l => h === 'all' || l.h === h).length;
   $('logF').innerHTML = [['all', 'Vše'], ['s', 'Scalp'], ['m', 'Mid term'], ['l', 'Long term'], ['a', 'Alarmy']].map(([h, n]) => `<button data-h="${h}" class="${logF === h ? 'on' : ''}">${n} ${cnt(h)}</button>`).join('');
   $('cValid').checked = onlyValid;
   const shown = base.filter(l => logF === 'all' || l.h === logF);
   const vb = l => { if (l.h === 'a') return ''; const v = logValid.get(lkey(l)); return v === true ? '<span class="badge bt">platí</span>' : v === false ? '<span class="badge vis">už neplatí</span>' : ''; };
-  const empty = onlyValid ? (logValidAt ? 'Teď neplatí žádný signál. Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
+  const empty = onlyValid ? (logValidAt ? (logS !== 'all' ? `Teď neplatí žádný ${logS} signál.` : 'Teď neplatí žádný signál.') + ' Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
   const side = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
   const sideTag = l => { const sd = side(l); if (!sd) return ''; if (sd === 'long') { const ex = sigId(l).endsWith('-exit'); return `<span class="sd sd-l">${l.cat === 'spot' ? (ex ? 'PRODAT' : 'KOUPIT') : (ex ? 'ZAVŘÍT LONG' : 'LONG')}</span>`; } return `<span class="sd sd-s">${sigId(l).endsWith('-exit') ? 'ZAVŘÍT SHORT' : 'SHORT'}</span>`; };
   $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${sideTag(l)}</time>${esc(l.text)} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
 $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });
+$('logS').addEventListener('click', e => { const b = e.target.closest('[data-sd]'); if (b) { logS = b.dataset.sd; store.set('logS', logS); renderAlerts(); } });
 $('logF').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { logF = b.dataset.h; store.set('logF', logF); renderAlerts(); } });
 $('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
 document.querySelectorAll('.scanTf').forEach(c => c.addEventListener('change', () => { S.scanTfs = [...document.querySelectorAll('.scanTf:checked')].map(x => x.value); store.set('scanTfs', S.scanTfs); saveWatch(); }));
