@@ -545,6 +545,29 @@ function sideStats(a, side) {
   const ft = (side === 'long' ? a.fvgLong : a.fvgShort).trades.filter(t => t.xi != null);
   return { don: { n, r: eq - 1 }, fvg: { n: ft.length, r: ft.reduce((e, t) => e * (1 + t.ret - 2 * COST), 1) - 1, win: ft.length ? ft.filter(t => t.ret > 2 * COST).length / ft.length : 0 } };
 }
+// ---- vstup za market cenu: má smysl vstoupit hned, za aktuální cenu?
+// Porovná aktuální cenu s plánovaným vstupem, spočítá R:R ke stopu a cíli signálu (s poplatky taker na obě strany).
+function mktEval(side, entry, stop, target, px, cat) {
+  if (!(px > 0) || !(stop > 0)) return null;
+  const L = side === 'long', fee = (cat === 'spot' ? 0.1 : 0.055) * 2 / 100 * px;
+  const worse = (L ? px - entry : entry - px) / entry * 100; // o kolik % je market horší (+) / lepší (−) než plánovaný vstup
+  const wTxt = Math.abs(worse) < 0.05 ? 'na úrovni vstupu' : `o ${num(Math.abs(worse), 2)} % ${worse > 0 ? 'hůř' : 'líp'} než vstup ${fmt(entry)}`;
+  if (L ? px <= stop : px >= stop) return { cls: 'dn', short: 'za stopem', txt: `Za market ${fmt(px)} je cena už za stopem ${fmt(stop)}. Nevstupovat.` };
+  if (target != null && (L ? px >= target : px <= target)) return { cls: 'dn', short: 'za cílem', txt: `Za market ${fmt(px)} je cena už za cílem ${fmt(target)}. Pozdě.` };
+  const risk = Math.abs(px - stop) + fee, riskPct = Math.abs(px - stop) / px * 100;
+  if (target != null) {
+    const rr = (Math.abs(target - px) - fee) / risk;
+    const cls = rr >= 1.5 ? 'up' : rr >= 1 ? 'wt' : 'dn';
+    const verdict = rr >= 1.5 ? 'vstup za market dává smysl' : rr >= 1 ? 'hraniční, lepší počkat na limit' : 'nevyplatí se, počkat na limit';
+    return { cls, short: `R:R ${num(rr, 1)}`, txt: `Za market ${fmt(px)} (${wTxt}): stop ${num(riskPct, 2)} % daleko, R:R ${num(rr, 1)} (plán ${num(Math.abs(target - entry) / Math.abs(entry - stop), 1)}). ${verdict[0].toUpperCase() + verdict.slice(1)}.` };
+  }
+  // bez pevného cíle (Donchian): kolik plánovaného rizika už cena ujela
+  const plan = Math.abs(entry - stop), ran = (L ? px - entry : entry - px) / plan;
+  const cls = ran <= 0.25 ? 'up' : ran <= 0.5 ? 'wt' : 'dn';
+  const verdict = ran <= 0.25 ? 'vstup za market dává smysl' : ran <= 0.5 ? 'cena už ujela, menší pozice' : 'cena moc ujela, raději nevstupovat';
+  return { cls, short: ran <= 0.25 ? 'market OK' : ran <= 0.5 ? 'ujelo' : 'moc ujelo', txt: `Za market ${fmt(px)} (${wTxt}): stop ${num(riskPct, 2)} % daleko, cena ujela ${num(Math.max(0, ran) * 100, 0)} % plánovaného rizika. ${verdict[0].toUpperCase() + verdict.slice(1)}.` };
+}
+const mktP = e => e ? `<p class="mkt ${e.cls}">${e.txt}</p>` : '';
 const hist = (r, n) => `<span class="${r >= 0 ? 'up' : 'dn'}">${num(r * 100, 0)} %</span> za ${n} obchodů`;
 function donCard(a, side) {
   const k = a.k, i = k.length - 1, last = a.lastClosed.c, Lg = side === 'long', st = sideStats(a, side);
@@ -554,7 +577,7 @@ function donCard(a, side) {
   const ev = [...a.don.events].reverse().find(e => e.side === side);
   const spot = S.sel.cat === 'spot';
   const body = inPos
-    ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>`
+    ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>` + mktP(mktEval(side, ev.price, Lg ? lo20 : hi20, null, a.last.c, S.sel.cat))
     : `<div class="state">Mimo trh, čekat</div><p>${Lg ? (spot ? 'Koupit' : 'Long') : 'Short'}, až se svíčka zavře ${Lg ? 'nad' : 'pod'} <b>${fmt(Lg ? hi55 : lo55)}</b> (${pct(Lg ? hi55 : lo55, last)} od ceny). Stop/výstup: close ${Lg ? 'pod' : 'nad'} 20svíčkovým ${Lg ? 'minimem' : 'maximem'}.</p>`;
   return `<div class="card"><h3>${hzTag(hzOf(S.tf))} Donchian 55/20 ${Lg ? 'long' : 'short'} · ${TF_NAME[S.tf]} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
     ${Lg ? `<p class="small">${BT.don}</p>` : ''}<p class="small">Na tomto páru a rámci od ${dstr(k[0].t)}: ${hist(st.don.r, st.don.n)}.</p></div>`;
@@ -562,11 +585,12 @@ function donCard(a, side) {
 function fvgCard(a, side) {
   const k = a.k, i = k.length - 1, Lg = side === 'long', f = Lg ? a.fvgLong : a.fvgShort, st = sideStats(a, side);
   let body = `<div class="state">Žádný aktivní setup</div><p>Čeká se na novou ${Lg ? 'býčí' : 'medvědí'} FVG (mezera větší než 0,4 %).</p>`;
-  if (f.open) body = `<div class="state ${Lg ? 'up' : 'dn'}">V obchodu ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[f.open.ei].t)}</div><p>Vstup ${fmt(f.open.epx)}, stop <b>${fmt(f.open.stop)}</b>, cíl <b>${fmt(f.open.target)}</b>. Zavřít nejpozději ${f.open.expiresI - i} svíček od teď.</p>`;
+  if (f.open) body = `<div class="state ${Lg ? 'up' : 'dn'}">V obchodu ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[f.open.ei].t)}</div><p>Vstup ${fmt(f.open.epx)}, stop <b>${fmt(f.open.stop)}</b>, cíl <b>${fmt(f.open.target)}</b>. Zavřít nejpozději ${f.open.expiresI - i} svíček od teď.</p>` + mktP(mktEval(side, f.open.epx, f.open.stop, f.open.target, a.last.c, S.sel.cat));
   else if (f.pending) {
     // signál se počítá z uzavřených svíček; živá (neuzavřená) svíčka už mohla limit zasáhnout
     const lv = a.last, hit = lv && (Lg ? lv.l <= f.pending.entry : lv.h >= f.pending.entry);
     body = `<div class="state" style="color:var(--warn)">Limit ${Lg ? 'buy' : 'sell'} ${fmt(f.pending.entry)}</div><p>Stop <b>${fmt(f.pending.stop)}</b>, cíl <b>${fmt(f.pending.target)}</b>. Platí ještě ${f.pending.expiresI - i} svíček.</p>`
+      + mktP(mktEval(side, f.pending.entry, f.pending.stop, f.pending.target, a.last.c, S.sel.cat))
       + (hit ? `<p class="small" style="color:var(--warn)">Aktuální (neuzavřená) svíčka už limit ${fmt(f.pending.entry)} zasáhla, cena je teď ${fmt(lv.c)}. Vstup se potvrdí po jejím zavření.</p>` : '');
   }
   const recent = f.trades.filter(t => t.xi != null).slice(-3).reverse().map(t => `<tr><td>${dstr(k[t.ei].t)} → ${t.why}</td><td class="${t.ret > 0 ? 'up' : 'dn'}">${num(t.ret * 100)} %</td></tr>`).join('');
@@ -582,7 +606,7 @@ function sbCard(d) {
   if (!d) return '<div class="card"><h3>' + hzTag('m') + ' Sweep 12h → BOS 1h</h3><p class="small">Data se nepodařilo načíst.</p></div>';
   const r = d.r, now = d.k1[d.k1.length - 1];
   let body = '<div class="state">Čeká se na sweep 12h low</div><p>Hlídá se, kdy 12h svíčka podjede poslední 12h swing low a zavře zpět nad ním.</p>';
-  if (r.open) body = `<div class="state up">V obchodu LONG od ${dstr(r.open.et, true)}</div><p>Vstup ${fmt(r.open.epx)}, stop <b>${fmt(r.open.stop)}</b>, cíl <b>${fmt(r.open.target)}</b> (2R). Časový limit 72 h.</p>`;
+  if (r.open) body = `<div class="state up">V obchodu LONG od ${dstr(r.open.et, true)}</div><p>Vstup ${fmt(r.open.epx)}, stop <b>${fmt(r.open.stop)}</b>, cíl <b>${fmt(r.open.target)}</b> (2R). Časový limit 72 h.</p>` + mktP(A && mktEval('long', r.open.epx, r.open.stop, r.open.target, A.last.c, S.sel.cat));
   else if (r.active) {
     const sw = r.active.sweep;
     body = `<div class="state" style="color:#c58cff">Sweep ${dstr(sw.t, true)}: low ${fmt(sw.low)} pod swing low ${fmt(sw.level)}</div>
@@ -941,11 +965,23 @@ function sigValid(id, t, a, sbd) {
   return false;
 }
 const lkey = l => l.at + '|' + l.text;
-let logValid = new Map(), logValidAt = 0, validating = false;
+let logValid = new Map(), logMkt = new Map(), logValidAt = 0, validating = false;
+function mktFor(id, a, sbd, cat) {
+  const [s, side, kind] = id.split('-'), px = a.last.c;
+  if (kind === 'exit') return null;
+  if (s === 'sb') { const o = sbd && sbd.r.open; return o ? mktEval('long', o.epx, o.stop, o.target, px, cat) : null; }
+  if (s === 'don') {
+    const e = [...a.don.events].reverse().find(x => x.side === side && x.kind === 'entry'); if (!e) return null;
+    const k20 = a.k.slice(-20), stop = side === 'long' ? Math.min(...k20.map(x => x.l)) : Math.max(...k20.map(x => x.h));
+    return mktEval(side, e.price, stop, null, px, cat);
+  }
+  if (s === 'fvg') { const r = side === 'long' ? a.fvgLong : a.fvgShort, c = r.open || r.pending; if (!c) return null; return mktEval(side, c.epx ?? c.entry, c.stop, c.target, px, cat); }
+  return null;
+}
 async function validateLog(log) {
   if (validating) return; validating = true;
   try {
-    const newest = new Map(), res = new Map();
+    const newest = new Map(), res = new Map(), mkt = new Map();
     for (const l of log) {
       const id = sigId(l); if (id === 'alarm' || id === 'other') continue;
       const g = `${l.cat}|${l.sym}|${l.tf}|${id.split('-').slice(0, 2).join('-')}`;
@@ -960,10 +996,13 @@ async function validateLog(log) {
         const a = L.analyze(await klines(cat, sym, tf));
         let sbd = null;
         if (ls.some(l => sigId(l).startsWith('sb'))) { try { sbd = await sbData(cat, sym); } catch {} }
-        for (const l of ls) res.set(lkey(l), sigValid(sigId(l), l.t ?? null, a, sbd));
+        for (const l of ls) {
+          const ok = sigValid(sigId(l), l.t ?? null, a, sbd); res.set(lkey(l), ok);
+          if (ok) { const e = mktFor(sigId(l), a, sbd, cat); if (e) mkt.set(lkey(l), e); }
+        }
       } catch { for (const l of ls) res.set(lkey(l), null); }
     }
-    logValid = res; logValidAt = Date.now();
+    logValid = res; logMkt = mkt; logValidAt = Date.now();
   } finally { validating = false; }
   if (view === 'vAlerts' || view === 'vSignals' || view === 'vAlarms') renderAlerts();
 }
@@ -1014,7 +1053,7 @@ function renderAlerts() {
   const empty = onlyValid ? (logValidAt ? (logS !== 'all' ? `Teď neplatí žádný ${logS} signál.` : 'Teď neplatí žádný signál.') + ' Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
   const side = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
   const sideTag = l => { const sd = side(l); if (!sd) return ''; if (sd === 'long') { const ex = sigId(l).endsWith('-exit'); return `<span class="sd sd-l">${l.cat === 'spot' ? (ex ? 'PRODAT' : 'KOUPIT') : (ex ? 'ZAVŘÍT LONG' : 'LONG')}</span>`; } return `<span class="sd sd-s">${sigId(l).endsWith('-exit') ? 'ZAVŘÍT SHORT' : 'SHORT'}</span>`; };
-  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${l.cat === 'spot' ? '<span class="sd sd-spot">SPOT</span> ' : ''}${sideTag(l)}</time>${esc(l.text)} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
+  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${l.cat === 'spot' ? '<span class="sd sd-spot">SPOT</span> ' : ''}${sideTag(l)}</time>${esc(l.text)}${logMkt.get(lkey(l)) ? `<span class="mkt ${logMkt.get(lkey(l)).cls}">${logMkt.get(lkey(l)).txt}</span>` : ''} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
 $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });
