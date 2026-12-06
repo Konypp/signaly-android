@@ -889,7 +889,7 @@ function flushBrowserSummary() {
   browserNew.clear();
 }
 function browserAlerts(w, tf, a) {
-  if (!S.scanTfs.includes(tf)) return; // zvoneček jen ztlumí upozornění, signály se ukládají vždy
+  if (!S.scanTfs.includes(tf) || (w.cat === 'spot' && hzOf(tf) === 's')) return; // zvoneček jen ztlumí upozornění, signály se ukládají vždy
   for (const al of a.alerts) {
     if (al.id.includes('short') && (w.cat === 'spot' || !S.shorts)) continue;
     const k0 = `${key(w)}|${tf}|${al.id}|${al.t}`;
@@ -990,6 +990,7 @@ function renderAlerts() {
   if (Date.now() - logValidAt > 120e3 && !validating) validateLog(log);
   const isOk = l => l.h !== 'a' && logValid.get(lkey(l)) === true;
   const sideOf = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
+  log = log.filter(l => !(l.cat === 'spot' && l.h === 's')); // spot: bez krátkodobých (scalp) signálů
   const baseV = onlyValid ? log.filter(isOk) : log;
   // výběr páru: páry ze seznamu + páry, které mají nějaký signál v historii
   const pk = l => l.cat + '|' + l.sym;
@@ -1010,7 +1011,7 @@ function renderAlerts() {
   const empty = onlyValid ? (logValidAt ? (logS !== 'all' ? `Teď neplatí žádný ${logS} signál.` : 'Teď neplatí žádný signál.') + ' Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
   const side = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
   const sideTag = l => { const sd = side(l); if (!sd) return ''; if (sd === 'long') { const ex = sigId(l).endsWith('-exit'); return `<span class="sd sd-l">${l.cat === 'spot' ? (ex ? 'PRODAT' : 'KOUPIT') : (ex ? 'ZAVŘÍT LONG' : 'LONG')}</span>`; } return `<span class="sd sd-s">${sigId(l).endsWith('-exit') ? 'ZAVŘÍT SHORT' : 'SHORT'}</span>`; };
-  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${sideTag(l)}</time>${esc(l.text)} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
+  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${l.cat === 'spot' ? '<span class="sd sd-spot">SPOT</span> ' : ''}${sideTag(l)}</time>${esc(l.text)} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
 $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });

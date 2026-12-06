@@ -92,6 +92,7 @@ public final class Scanner {
                     String cat = it.getString("cat"), sym = it.getString("sym");
                     for (int f = 0; f < tfs.length(); f++) {
                         String tf = tfs.getString(f);
+                        if (cat.equals("spot") && horizon(tf).equals("s")) continue; // spot: bez krátkodobých signálů
                         try {
                             for (Signals.Alert a : Signals.analyze(klines(cat, sym, tf))) {
                                 if (a.isShort && (cat.equals("spot") || !shorts)) continue;
