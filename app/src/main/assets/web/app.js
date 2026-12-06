@@ -115,7 +115,8 @@ document.querySelector('nav').addEventListener('click', e => { const b = e.targe
 $('bBack').addEventListener('click', () => go('vPairs'));
 window.goBack = () => { if ($('alSheet').classList.contains('show')) { closeSheet(); return true; } if (alMode) { setAlMode(false); return true; } if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
 window.openAlerts = () => go('vAlerts');
-window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf) S.tf = tf; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
+// timeframe zůstává vždy poslední zvolený (i při otevření ze signálu, alarmu nebo upozornění)
+window.openPair = (cat, sym) => { S.sel = { cat, sym }; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
 
 // ---------------------------------------------------------------- seznam párů
 function renderBellAll() {
@@ -312,6 +313,8 @@ function lastDivs(a) {
   return [...a.div.filter(d => d.type === 'bull').slice(-2), ...a.div.filter(d => d.type === 'bear').slice(-2)].filter(d => d.b >= n - 200);
 }
 let syncing = false;
+let spanLock = false, spanT;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !spanLock) { clearTimeout(spanT); spanT = setTimeout(() => store.set('span', Math.round(r.to - r.from)), 300); } });
 chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !syncing && S.layers.rsi) { syncing = true; rsiChart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
 rsiChart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && !syncing) { syncing = true; chart.timeScale().setVisibleLogicalRange(r); syncing = false; } });
 let priceLines = [], A = null;
@@ -715,7 +718,11 @@ async function show() {
     if (first) {
       // nový pár / timeframe: zapnout znovu automatické měřítko ceny (po ručním posunu osy zůstávalo vypnuté)
       chart.priceScale('right').applyOptions({ autoScale: true }); rsiChart.priceScale('right').applyOptions({ autoScale: true });
-      const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - 90, to: k.length + 5 }); fit(); setTimeout(fit, 80);
+      // zachovat poslední přiblížení (počet zobrazených svíček) i při přepnutí páru / timeframe
+      const span = Math.max(20, Math.min(600, store.get('span', 95)));
+      spanLock = true;
+      const fit = () => chart.timeScale().setVisibleLogicalRange({ from: k.length - span + 5, to: k.length + 5 }); fit();
+      setTimeout(() => { fit(); spanLock = false; }, 120);
     }
     liveSub();
   } catch (e) { if (id === showId) { netErr(e); $('cards').innerHTML = `<p class="dn">${esc(e.message || e)}</p>`; } }
