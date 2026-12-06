@@ -88,7 +88,7 @@ public final class Scanner {
                 int errors = 0;
                 for (int w = 0; w < watch.length(); w++) {
                     JSONObject it = watch.getJSONObject(w);
-                    if (!it.optBoolean("alerts", true)) continue;
+                    boolean bell = it.optBoolean("alerts", true); // zvoneček jen ztlumí upozornění, skenuje se vždy
                     String cat = it.getString("cat"), sym = it.getString("sym");
                     for (int f = 0; f < tfs.length(); f++) {
                         String tf = tfs.getString(f);
@@ -101,13 +101,12 @@ public final class Scanner {
                                 if (first) continue;
                                 String text = sym + " " + tfName(tf) + ": " + (cat.equals("spot") ? spotText(a.title) : a.title);
                                 JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", a.tested)
-                                        .put("cat", cat).put("sym", sym).put("tf", tf).put("h", horizon(tf)).put("id", a.id).put("t", a.t);
+                                        .put("cat", cat).put("sym", sym).put("tf", tf).put("h", horizon(tf)).put("id", a.id).put("t", a.t).put("muted", !bell);
                                 JSONArray nl = new JSONArray().put(e);
                                 for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                 log = nl;
-                                newPairs.get(horizon(tf)).add(sym);
-                                newCount++;
-                                if (autoAlarm && a.id.endsWith("-setup") && !Double.isNaN(a.price)) {
+                                if (bell) { newPairs.get(horizon(tf)).add(sym); newCount++; }
+                                if (bell && autoAlarm && a.id.endsWith("-setup") && !Double.isNaN(a.price)) {
                                     boolean L = a.id.contains("-long-");
                                     long tfSec = tfSeconds(tf);
                                     autoAl.put(new JSONObject().put("id", "auto-" + Integer.toHexString(key.hashCode()) + "-" + now)
@@ -128,7 +127,7 @@ public final class Scanner {
                 if (cfg.optBoolean("sb", true)) {
                     for (int w = 0; w < watch.length(); w++) {
                         JSONObject it = watch.getJSONObject(w);
-                        if (!it.optBoolean("alerts", true)) continue;
+                        boolean bell = it.optBoolean("alerts", true);
                         String cat = it.getString("cat"), sym = it.getString("sym");
                         try {
                             List<Signals.K> k12 = klines(cat, sym, "720", 200), k1 = klines(cat, sym, "60", 300);
@@ -143,11 +142,11 @@ public final class Scanner {
                                         String text = sym + " 1h: " + (cat.equals("spot") ? "KOUPIT" : "LONG") + " po sweepu 12h low (" + Signals.fmt(t.sweepLow) + ") a průrazu 1h struktury nad " + Signals.fmt(t.ref)
                                                 + ". Vstup " + Signals.fmt(t.epx) + ", stop " + Signals.fmt(t.stop) + ", cíl " + Signals.fmt(t.target);
                                         JSONObject e = new JSONObject().put("at", now).put("text", text).put("tested", false)
-                                                .put("cat", cat).put("sym", sym).put("tf", "60").put("h", "m").put("id", "sb-long-entry").put("t", t.et);
+                                                .put("cat", cat).put("sym", sym).put("tf", "60").put("h", "m").put("id", "sb-long-entry").put("t", t.et).put("muted", !bell);
                                         JSONArray nl = new JSONArray().put(e);
                                         for (int i = 0; i < Math.min(log.length(), 99); i++) nl.put(log.get(i));
                                         log = nl;
-                                        newPairs.get("m").add(sym); newCount++;
+                                        if (bell) { newPairs.get("m").add(sym); newCount++; }
                                     }
                                 }
                             }
