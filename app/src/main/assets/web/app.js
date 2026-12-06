@@ -109,12 +109,13 @@ function go(v) {
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('show', x.id === v));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'vChart') show();
-  if (v === 'vAlerts') { renderAlerts(); try { N && N.clearUnread && N.clearUnread(); } catch {} }
+  if (v === 'vAlerts') renderAlerts();
+  if (v === 'vSignals') { renderAlerts(); try { N && N.clearUnread && N.clearUnread(); } catch {} }
 }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
 $('bBack').addEventListener('click', () => go('vPairs'));
 window.goBack = () => { if ($('alSheet').classList.contains('show')) { closeSheet(); return true; } if (alMode) { setAlMode(false); return true; } if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
-window.openAlerts = () => go('vAlerts');
+window.openAlerts = () => go('vSignals');
 // timeframe zůstává vždy poslední zvolený (i při otevření ze signálu, alarmu nebo upozornění)
 window.openPair = (cat, sym) => { S.sel = { cat, sym }; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
 
@@ -942,7 +943,7 @@ async function validateLog(log) {
     }
     logValid = res; logValidAt = Date.now();
   } finally { validating = false; }
-  if (view === 'vAlerts') renderAlerts();
+  if (view === 'vAlerts' || view === 'vSignals') renderAlerts();
 }
 let onlyValid = store.get('onlyValid', true);
 function renderAlerts() {

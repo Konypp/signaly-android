@@ -24,7 +24,7 @@ input[type=search],input[type=number]{background:#0b0e12;border:1px solid var(--
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 .view{flex:1 1 auto;overflow:auto;display:none;padding-bottom:12px}.view.show{display:block}
 #vChart.show{display:flex;flex-direction:column}#vChart .bar#tfs button{padding:5px 9px}
-nav{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:#0b0e12;padding-bottom:env(safe-area-inset-bottom)}
+nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:#0b0e12;padding-bottom:env(safe-area-inset-bottom)}
 nav button{border:0;border-radius:0;background:none;min-height:56px;color:var(--mute);font-size:13px}nav button.on{color:var(--ink);background:#151c26}
 .top{flex:none;display:flex;align-items:center;gap:8px;padding:12px 14px 8px;position:sticky;top:0;background:var(--bg);z-index:5}
 .top h1{font-size:22px;margin:0;flex:1}
@@ -138,8 +138,18 @@ textarea{margin:8px 0;resize:vertical}
   </div>
 </section>
 
+<section class="view" id="vSignals">
+  <div class="top"><h1>Signály</h1><button id="bScan">Skenovat teď</button></div>
+  <div class="pad">
+    <label class="toggle"><input type="checkbox" id="cValid"> Jen platné (skrýt vypršelé, uzavřené a zrušené)</label>
+    <div class="bar" id="logF"></div>
+    <div id="log" class="card"></div>
+    <h2>Moje alarmy</h2>
+    <div id="allAlarms" class="card"></div>
+  </div>
+</section>
 <section class="view" id="vAlerts">
-  <div class="top"><h1>Upozornění</h1><button id="bScan">Skenovat teď</button></div>
+  <div class="top"><h1>Nastavení</h1></div>
   <div class="pad">
     <div class="card">
       <p id="scanInfo" class="small"></p>
@@ -160,12 +170,6 @@ textarea{margin:8px 0;resize:vertical}
       <p class="small">Skenují se všechny páry v seznamu. Zvoneček u páru jen ztlumí upozornění, signály se v aplikaci ukazují dál. Na nové signály přijde jedno souhrnné upozornění, podrobnosti jsou v Signálech. Cenové alarmy chodí zvlášť, každý samostatně. V nastavení Androidu je jde ztlumit nebo vypnout odděleně.</p>
       <p class="small">Spot páry dostávají jen signály ke koupi a prodeji. Perpy i long a short. Signál se počítá jen z uzavřené svíčky.</p>
     </div>
-    <h2>Moje alarmy</h2>
-    <div id="allAlarms" class="card"></div>
-    <h2>Signály</h2>
-    <label class="toggle"><input type="checkbox" id="cValid"> Jen platné (skrýt vypršelé, uzavřené a zrušené)</label>
-    <div class="bar" id="logF"></div>
-    <div id="log" class="card"></div>
     <h2>Aplikace</h2>
     <div class="card">
       <p id="updInfo" class="small">Verze …</p>
@@ -202,7 +206,8 @@ textarea{margin:8px 0;resize:vertical}
 <nav>
   <button data-v="vPairs" class="on">Páry</button>
   <button data-v="vChart">Graf</button>
-  <button data-v="vAlerts">Upozornění</button>
+  <button data-v="vSignals">Signály</button>
+  <button data-v="vAlerts">Nastavení</button>
 </nav>
 <script src="lightweight-charts.js"></script>
 <script src="logic.js"></script>
