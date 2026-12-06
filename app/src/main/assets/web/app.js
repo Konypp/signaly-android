@@ -1006,7 +1006,7 @@ async function validateLog(log) {
   } finally { validating = false; }
   if (view === 'vAlerts' || view === 'vSignals' || view === 'vAlarms') renderAlerts();
 }
-let onlyValid = store.get('onlyValid', true), logS = store.get('logS', 'all'), logP = store.get('logP', 'all');
+let onlyMkt = store.get('onlyMkt', false), onlyValid = store.get('onlyValid', true), logS = store.get('logS', 'all'), logP = store.get('logP', 'all');
 function renderAlerts() {
   document.querySelectorAll('.scanTf').forEach(c => c.checked = S.scanTfs.includes(c.value));
   $('cShorts').checked = S.shorts; $('cSb').checked = S.sb; $('cAutoAl').checked = S.autoAlarm;
@@ -1033,7 +1033,7 @@ function renderAlerts() {
   const isOk = l => l.h !== 'a' && logValid.get(lkey(l)) === true;
   const sideOf = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
   log = log.filter(l => !(l.cat === 'spot' && l.h === 's')); // spot: bez krátkodobých (scalp) signálů
-  const baseV = onlyValid ? log.filter(isOk) : log;
+  const baseV = (onlyValid || onlyMkt ? log.filter(isOk) : log).filter(l => !onlyMkt || (logMkt.get(lkey(l)) || {}).cls === 'up');
   // výběr páru: páry ze seznamu + páry, které mají nějaký signál v historii
   const pk = l => l.cat + '|' + l.sym;
   const pairs = [...new Set([...S.watch.map(key), ...log.filter(l => l.h !== 'a').map(pk)])];
@@ -1047,15 +1047,16 @@ function renderAlerts() {
   const base = logS === 'all' ? base0 : base0.filter(l => sideOf(l) === logS);
   const cnt = h => base.filter(l => h === 'all' || l.h === h).length;
   $('logF').innerHTML = [['all', 'Vše'], ['s', 'Scalp'], ['m', 'Mid term'], ['l', 'Long term'], ['a', 'Alarmy']].map(([h, n]) => `<button data-h="${h}" class="${logF === h ? 'on' : ''}">${n} ${cnt(h)}</button>`).join('');
-  $('cValid').checked = onlyValid;
+  $('cValid').checked = onlyValid; $('cMkt').checked = onlyMkt;
   const shown = base.filter(l => logF === 'all' || l.h === logF);
   const vb = l => { if (l.h === 'a') return ''; const v = logValid.get(lkey(l)); return v === true ? '<span class="badge bt">platí</span>' : v === false ? '<span class="badge vis">už neplatí</span>' : ''; };
-  const empty = onlyValid ? (logValidAt ? (logS !== 'all' ? `Teď neplatí žádný ${logS} signál.` : 'Teď neplatí žádný signál.') + ' Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
+  const empty = onlyMkt && logValidAt ? 'Teď žádný platný signál nemá dobrý vstup za market cenu. Počkej na limit nebo vypni tento filtr.' : onlyValid ? (logValidAt ? (logS !== 'all' ? `Teď neplatí žádný ${logS} signál.` : 'Teď neplatí žádný signál.') + ' Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
   const side = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
   const sideTag = l => { const sd = side(l); if (!sd) return ''; if (sd === 'long') { const ex = sigId(l).endsWith('-exit'); return `<span class="sd sd-l">${l.cat === 'spot' ? (ex ? 'PRODAT' : 'KOUPIT') : (ex ? 'ZAVŘÍT LONG' : 'LONG')}</span>`; } return `<span class="sd sd-s">${sigId(l).endsWith('-exit') ? 'ZAVŘÍT SHORT' : 'SHORT'}</span>`; };
   $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${l.cat === 'spot' ? '<span class="sd sd-spot">SPOT</span> ' : ''}${sideTag(l)}</time>${esc(l.text)}${logMkt.get(lkey(l)) ? `<span class="mkt ${logMkt.get(lkey(l)).cls}">${logMkt.get(lkey(l)).txt}</span>` : ''} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
+$('cMkt').addEventListener('change', () => { onlyMkt = $('cMkt').checked; store.set('onlyMkt', onlyMkt); renderAlerts(); });
 $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; store.set('onlyValid', onlyValid); renderAlerts(); });
 $('logP').addEventListener('change', () => { logP = $('logP').value; store.set('logP', logP); renderAlerts(); });
 $('logS').addEventListener('click', e => { const b = e.target.closest('[data-sd]'); if (b) { logS = b.dataset.sd; store.set('logS', logS); renderAlerts(); } });
