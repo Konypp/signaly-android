@@ -354,8 +354,8 @@ function setData(a) {
   // a jen poslední událost, pokud je čerstvá (posledních RECENT svíček) nebo pořád aktivní.
   const m = [], n = a.k.length, RECENT = 15;
   const fresh = i => i != null && i >= n - RECENT;
-  const daily = S.tf === 'D' || S.tf === 'W' || S.tf === '720';
-  if (S.layers.sig && daily) {
+  // signály se skenují na všech timeframech, takže značky platných signálů ukazujeme na každém
+  if (S.layers.sig) {
     for (const side of ['long', 'short']) {
       if (side === 'short' && !showShorts()) continue;
       const e = [...a.don.events].reverse().find(x => x.side === side);
@@ -367,7 +367,10 @@ function setData(a) {
       const res = side === 'long' ? a.fvgLong : a.fvgShort, t = res.trades[res.trades.length - 1];
       if (t && res.open === t) {
         m.push({ time: T(a.k[t.ei]), position: side === 'long' ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: 'circle', text: S.sel.cat === 'spot' ? 'FVG koupit' : 'FVG ' + side });
-        if (false) m.push({ time: T(a.k[t.xi]), position: side === 'long' ? 'aboveBar' : 'belowBar', color: t.ret > 0 ? '#1fbf75' : '#f0475a', shape: 'square', text: num(t.ret * 100) + ' %' });
+      } else if (res.pending) {
+        // čekající limit (nová FVG): značka na svíčce setupu s cenou vstupu
+        const p = res.pending, Lg = side === 'long';
+        m.push({ time: T(a.k[p.setupI]), position: Lg ? 'belowBar' : 'aboveBar', color: '#ffb400', shape: Lg ? 'arrowUp' : 'arrowDown', text: `${S.sel.cat === 'spot' ? 'FVG limit nákup' : 'FVG ' + side + ' limit'} ${fmt(p.entry)}` });
       }
     }
   }
