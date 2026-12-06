@@ -36,7 +36,7 @@ S.watch = S.watch.filter(w => !(w.cat === 'spot' && w.sym === 'ZECUSDT'));
 const CAT = { spot: 'Spot', linear: 'Perp USDT', inverse: 'Inverse (USD)' };
 const TFS = [['15', '15m'], ['60', '1h'], ['240', '4h'], ['720', '12h'], ['D', '1D'], ['W', '1T']];
 const TF_NAME = Object.fromEntries(TFS);
-const LAYERS = [['sig', 'Signály'], ['struct', 'Struktura'], ['sr', 'S/R'], ['ema200', 'EMA 200'], ['ema', 'EMA 20/50'], ['don', 'Donchian'], ['fvg', 'FVG'], ['ob', 'OB'], ['div', 'Divergence'], ['rsi', 'RSI']];
+const LAYERS = [['sig', 'Signály'], ['struct', 'Struktura'], ['sr', 'S/R'], ['ema200', 'EMA 200'], ['ema', 'EMA 50'], ['don', 'Donchian'], ['fvg', 'FVG'], ['ob', 'OB'], ['div', 'Divergence'], ['rsi', 'RSI']];
 const key = w => w.cat + '|' + w.sym;
 // horizont obchodu podle časového rámce: scalp (hodiny), mid term (dny), long term (týdny+)
 const HZ = { s: 'Scalp', m: 'Mid term', l: 'Long term' };
@@ -319,7 +319,7 @@ function applyTheme() {
 const vol = chart.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
 chart.priceScale('v').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
 const line = (color, w = 1, style = 0) => chart.addLineSeries({ color, lineWidth: w, lineStyle: style, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
-const sE20 = line('#7aa7ff'), sE50 = line('#c58cff'), sE200 = line('#ffffff', 2);
+const sE50 = line('#c58cff'), sE200 = line('#ffffff', 2);
 const sDhi = line('#1fbf75', 1, 2), sDlo = line('#f0475a', 1, 2);
 const rsiChart = LightweightCharts.createChart($('rsiBox'), { ...chartOpts, timeScale: { ...chartOpts.timeScale, visible: false } });
 const sRsi = rsiChart.addLineSeries({ color: '#ffb400', lineWidth: 1, priceLineVisible: false });
@@ -346,7 +346,7 @@ function setData(a) {
   candles.setData(k.map(x => ({ time: T(x), open: x.o, high: x.h, low: x.l, close: x.c })));
   vol.setData(k.map(x => ({ time: T(x), value: x.v, color: volCol(x) })));
   const ser = (arr, on) => on ? arr.map((v, i) => v == null ? { time: T(a.k[i]) } : { time: T(a.k[i]), value: v }) : [];
-  sE20.setData(ser(a.ema20, S.layers.ema)); sE50.setData(ser(a.ema50, S.layers.ema)); sE200.setData(ser(a.ema200, S.layers.ema200));
+  sE50.setData(ser(a.ema50, S.layers.ema)); sE200.setData(ser(a.ema200, S.layers.ema200));
   sDhi.setData(ser(a.don.entryHi, S.layers.don)); sDlo.setData(ser(a.don.exitLo, S.layers.don));
   sRsi.setData(ser(a.rsi, true));
   $('rsiBox').classList.toggle('hide', !S.layers.rsi);
@@ -406,7 +406,7 @@ function setData(a) {
     if (sb.open) { pl(sb.open.epx, '#c58cff', 'SB vstup'); pl(sb.open.stop, '#f0475a', 'SB stop'); pl(sb.open.target, '#1fbf75', 'SB cíl'); }
     else if (sb.active) { pl(sb.active.sweep.low, '#c58cff', 'sweep low'); if (sb.active.ref) pl(sb.active.ref.p, '#c58cff', 'BOS nad'); }
   }
-  $('legend').innerHTML = [S.layers.ema ? '<span style="color:#7aa7ff">EMA 20</span> · <span style="color:#c58cff">50</span>' : '', S.layers.ema200 ? '<span style="color:#fff">EMA 200</span>' : ''].filter(Boolean).join(' · ') + (S.layers.don ? ' · <span style="color:#1fbf75">55 max</span> · <span style="color:#f0475a">20 min</span>' : '');
+  $('legend').innerHTML = [S.layers.ema ? '<span style="color:#c58cff">EMA 50</span>' : '', S.layers.ema200 ? '<span style="color:#fff">EMA 200</span>' : ''].filter(Boolean).join(' · ') + (S.layers.don ? ' · <span style="color:#1fbf75">55 max</span> · <span style="color:#f0475a">20 min</span>' : '');
 }
 
 const ov = $('ov'), ctx = ov.getContext('2d');
