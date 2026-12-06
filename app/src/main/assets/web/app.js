@@ -26,6 +26,7 @@ const S = {
   summary: store.get('summary', {}),
   sort: store.get('sort', 'custom'),
   alarms: store.get('alarms', []),
+  alarmsOff: store.get('alarmsOff', false),
   sb: store.get('sb', true),
   autoAlarm: store.get('autoAlarm', true),
 };
@@ -50,7 +51,7 @@ function saveWatch() {
   // automatické alarmy, které uživatel smazal nebo upravil: Android je nesmí znovu přidat
   const autoSeen = store.get('autoSeen', []), have = new Set(S.alarms.map(a => a.id));
   const autoDel = autoSeen.filter(id => !have.has(id));
-  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts, sb: S.sb, autoAlarm: S.autoAlarm, autoDel, alarms: S.alarms.filter(a => !a.done) }));
+  if (N) N.saveConfig(JSON.stringify({ watch: S.watch, tfs: S.scanTfs, shorts: S.shorts, sb: S.sb, autoAlarm: S.autoAlarm, autoDel, alarmsOff: S.alarmsOff, alarms: S.alarms.filter(a => !a.done) }));
 }
 
 // ---------------------------------------------------------------- data z Bybitu
@@ -110,6 +111,7 @@ function go(v) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'vChart') show();
   if (v === 'vAlerts') renderAlerts();
+  if (v === 'vAlarms') { renderAlerts(); renderAlarmTab(); }
   if (v === 'vSignals') { renderAlerts(); try { N && N.clearUnread && N.clearUnread(); } catch {} }
 }
 document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) go(b.dataset.v); });
@@ -798,7 +800,7 @@ function syncAlarmsFromNative() {
   } catch {}
 }
 function checkAlarmsBrowser() {
-  if (N) return;
+  if (N || S.alarmsOff) return;
   for (const a of S.alarms) {
     if (a.done) continue;
     const t = S.tickers[a.cat][a.sym]; if (!t) continue;
@@ -960,7 +962,7 @@ async function validateLog(log) {
     }
     logValid = res; logValidAt = Date.now();
   } finally { validating = false; }
-  if (view === 'vAlerts' || view === 'vSignals') renderAlerts();
+  if (view === 'vAlerts' || view === 'vSignals' || view === 'vAlarms') renderAlerts();
 }
 let onlyValid = store.get('onlyValid', true);
 function renderAlerts() {
@@ -1058,4 +1060,29 @@ $('themePre').addEventListener('click', e => { const b = e.target.closest('[data
 [['colUp', 'up'], ['colDn', 'dn'], ['colWickUp', 'wu'], ['colWickDn', 'wd'], ['colBg', 'bg']].forEach(([id, k]) => $(id).addEventListener('input', () => setTheme({ [k]: $(id).value })));
 [['cHollow', 'hollow'], ['cGrid', 'grid'], ['cVol', 'vol']].forEach(([id, k]) => $(id).addEventListener('change', () => setTheme({ [k]: $(id).checked })));
 syncTheme(); applyTheme();
+
+// ---------------------------------------------------------------- záložka Alarmy
+function renderAlarmTab() {
+  $('bAlOff').textContent = S.alarmsOff ? 'Zapnout všechny' : 'Vypnout všechny';
+  $('bAlOff').classList.toggle('pri', S.alarmsOff);
+  $('alOffInfo').style.display = S.alarmsOff ? '' : 'none';
+  $('allAlarms').classList.toggle('old', S.alarmsOff);
+}
+$('bAlOff').addEventListener('click', () => {
+  S.alarmsOff = !S.alarmsOff; store.set('alarmsOff', S.alarmsOff); saveWatch(); renderAlarmTab();
+  showToast(S.alarmsOff ? 'Všechny alarmy vypnuté' : 'Alarmy zase hlídají');
+});
+let delArm = null;
+function armDel(btn, label, doIt) {
+  if (delArm === btn) { clearTimeout(btn._t); delArm = null; btn.textContent = label; btn.classList.remove('pri'); doIt(); return; }
+  delArm = btn; btn.textContent = 'Opravdu? Klepni znovu'; btn.classList.add('pri');
+  btn._t = setTimeout(() => { delArm = null; btn.textContent = label; btn.classList.remove('pri'); }, 3000);
+}
+$('bAlDelAll').addEventListener('click', () => armDel($('bAlDelAll'), 'Smazat všechny', () => {
+  const n = S.alarms.length; S.alarms = []; saveWatch(); renderAlerts(); renderAlarmBox(); renderPairs(); showToast(`Smazáno ${n} alarmů`);
+}));
+$('bAlDelDone').addEventListener('click', () => {
+  const n = S.alarms.filter(a => a.done).length; S.alarms = S.alarms.filter(a => !a.done); saveWatch(); renderAlerts(); renderPairs(); showToast(n ? `Smazáno ${n} spuštěných alarmů` : 'Žádné spuštěné alarmy');
+});
+renderAlarmTab();
 }

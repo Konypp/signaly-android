@@ -24,8 +24,8 @@ input[type=search],input[type=number]{background:#0b0e12;border:1px solid var(--
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
 .view{flex:1 1 auto;overflow:auto;display:none;padding-bottom:12px}.view.show{display:block}
 #vChart.show{display:flex;flex-direction:column}#vChart .bar#tfs button{padding:5px 9px}
-nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:#0b0e12;padding-bottom:env(safe-area-inset-bottom)}
-nav button{border:0;border-radius:0;background:none;min-height:56px;color:var(--mute);font-size:13px}nav button.on{color:var(--ink);background:#151c26}
+nav{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:#0b0e12;padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;min-height:56px;color:var(--mute);font-size:12px;padding:0 2px}nav button.on{color:var(--ink);background:#151c26}
 .top{flex:none;display:flex;align-items:center;gap:8px;padding:12px 14px 8px;position:sticky;top:0;background:var(--bg);z-index:5}
 .top h1{font-size:22px;margin:0;flex:1}
 .sec{font-size:12px;color:var(--mute);padding:14px 14px 4px;text-transform:none;font-weight:600}
@@ -36,7 +36,7 @@ nav button{border:0;border-radius:0;background:none;min-height:56px;color:var(--
 .colRow{display:flex;align-items:center;justify-content:space-between;padding:6px 0}.colRow input{width:56px;height:34px;padding:0;border:1px solid var(--line);border-radius:8px;background:none}
 .hz{margin:12px 0 2px}.hzt{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px}
 .h-s{background:#3b1f3d;color:#f29bf5}.h-m{background:#1d2c45;color:#8fb6ff}.h-l{background:#123a29;color:#5fe0a1}
-#logF{margin:0 0 8px}.it.old{opacity:.5}.it-long{border-left:3px solid var(--up);padding-left:9px}.it-short{border-left:3px solid var(--dn);padding-left:9px}.sd{font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px}.sd-l{background:#123a29;color:#5fe0a1}.sd-s{background:#3d1820;color:#ff8a97}details.more{padding:0}details.more>summary{padding:12px 14px;cursor:pointer;color:var(--mute);font-size:14px}details.more>.card{margin:0 8px 8px}.hzt.mini{font-size:10px;padding:1px 5px}
+#logF{margin:0 0 8px}#allAlarms.old{opacity:.5}.it.old{opacity:.5}.it-long{border-left:3px solid var(--up);padding-left:9px}.it-short{border-left:3px solid var(--dn);padding-left:9px}.sd{font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px}.sd-l{background:#123a29;color:#5fe0a1}.sd-s{background:#3d1820;color:#ff8a97}details.more{padding:0}details.more>summary{padding:12px 14px;cursor:pointer;color:var(--mute);font-size:14px}details.more>.card{margin:0 8px 8px}.hzt.mini{font-size:10px;padding:1px 5px}
 .chip{font-size:11px;padding:1px 7px;border-radius:99px;background:#222a35;color:var(--mute);white-space:nowrap}
 .chip.up{background:#123a29;color:#5fe0a1}.chip.dn{background:#3d1820;color:#ff8a97}.chip.wt{background:#3b2f0d;color:#ffcf5a}
 .up{color:var(--up)}.dn{color:var(--dn)}.mute{color:var(--mute)}
@@ -145,8 +145,15 @@ textarea{margin:8px 0;resize:vertical}
     <label class="toggle"><input type="checkbox" id="cValid"> Jen platné (skrýt vypršelé, uzavřené a zrušené)</label>
     <div class="bar" id="logF"></div>
     <div id="log" class="card"></div>
-    <h2>Moje alarmy</h2>
+  </div>
+</section>
+<section class="view" id="vAlarms">
+  <div class="top"><h1>Alarmy</h1></div>
+  <div class="pad">
+    <div class="sortRow"><button id="bAlOff"></button><button id="bAlDelDone">Smazat spuštěné</button><button id="bAlDelAll">Smazat všechny</button></div>
+    <p id="alOffInfo" class="small" style="color:var(--warn);display:none">Alarmy jsou vypnuté. Nic se nehlídá, dokud je nezapneš.</p>
     <div id="allAlarms" class="card"></div>
+    <p class="small">Nový alarm nastavíš v grafu tlačítkem „+ Alarm“ nebo pod grafem.</p>
   </div>
 </section>
 <section class="view" id="vAlerts">
@@ -220,6 +227,7 @@ textarea{margin:8px 0;resize:vertical}
   <button data-v="vPairs" class="on">Páry</button>
   <button data-v="vChart">Graf</button>
   <button data-v="vSignals">Signály</button>
+  <button data-v="vAlarms">Alarmy</button>
   <button data-v="vAlerts">Nastavení</button>
 </nav>
 <script src="lightweight-charts.js"></script>

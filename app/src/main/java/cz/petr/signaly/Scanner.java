@@ -171,6 +171,7 @@ public final class Scanner {
                     if (!ids.contains(al.optString("id"))) alarms.put(al);
                 }
                 p.edit().putString("autoAlarms", autoKeep.toString()).apply();
+                if (cfg.optBoolean("alarmsOff", false)) alarms = new JSONArray(); // uživatel vypnul všechny alarmy
                 for (int a = 0; alarms != null && a < alarms.length(); a++) {
                     JSONObject al = alarms.getJSONObject(a);
                     String id = al.optString("id");
