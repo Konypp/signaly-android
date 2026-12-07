@@ -118,8 +118,8 @@ document.querySelector('nav').addEventListener('click', e => { const b = e.targe
 $('bBack').addEventListener('click', () => go('vPairs'));
 window.goBack = () => { if ($('alSheet').classList.contains('show')) { closeSheet(); return true; } if (alMode) { setAlMode(false); return true; } if ($('picker').classList.contains('show')) { closePicker(); return true; } if (view !== 'vPairs') { go('vPairs'); return true; } return false; };
 window.openAlerts = () => go('vSignals');
-// timeframe zůstává vždy poslední zvolený (i při otevření ze signálu, alarmu nebo upozornění)
-window.openPair = (cat, sym) => { S.sel = { cat, sym }; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
+// timeframe zůstává poslední zvolený; jen klepnutí na signál v Signálech přepne na timeframe signálu
+window.openPair = (cat, sym, tf) => { S.sel = { cat, sym }; if (tf && TF_NAME[tf]) S.tf = tf; store.set('sel2', S.sel); store.set('tf', S.tf); syncButtons(); go('vChart'); };
 
 // ---------------------------------------------------------------- seznam párů
 function renderBellAll() {
@@ -1065,7 +1065,7 @@ function renderAlerts() {
   const empty = onlyMkt && logValidAt ? 'Teď žádný platný signál nemá dobrý vstup za market cenu. Počkej na limit nebo vypni tento filtr.' : onlyValid ? (logValidAt ? (logS !== 'all' ? `Teď neplatí žádný ${logS} signál.` : 'Teď neplatí žádný signál.') + ' Starší najdeš po vypnutí „Jen platné“.' : 'Ověřuji, které signály ještě platí…') : 'Zatím žádné signály.';
   const side = l => { const id = sigId(l); return id.includes('-short-') ? 'short' : id.includes('-long-') ? 'long' : ''; };
   const sideTag = l => { const sd = side(l); if (!sd) return ''; if (sd === 'long') { const ex = sigId(l).endsWith('-exit'); return `<span class="sd sd-l">${l.cat === 'spot' ? (ex ? 'PRODAT' : 'KOUPIT') : (ex ? 'ZAVŘÍT LONG' : 'LONG')}</span>`; } return `<span class="sd sd-s">${sigId(l).endsWith('-exit') ? 'ZAVŘÍT SHORT' : 'SHORT'}</span>`; };
-  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${l.cat === 'spot' ? '<span class="sd sd-spot">SPOT</span> ' : ''}${sideTag(l)}</time>${esc(l.text)}${logMkt.get(lkey(l)) ? `<span class="mkt ${logMkt.get(lkey(l)).cls}">${logMkt.get(lkey(l)).txt}</span>` : ''} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
+  $('log').innerHTML = shown.length ? shown.map(l => `<div class="it${l.h === 'a' ? ' al-it' : ''}${side(l) ? ' it-' + side(l) : ''}${!onlyValid && logValid.get(lkey(l)) === false ? ' old' : ''}" data-o="${esc(l.cat + '|' + l.sym + '|' + l.tf)}"><time>${dstr(l.at / 1000, true)} ${l.h === 'a' ? '<span class="hzt">Alarm</span>' : hzTag(l.h)} ${l.cat === 'spot' ? '<span class="sd sd-spot">SPOT</span> ' : ''}${sideTag(l)}</time>${esc(l.text)}${logMkt.get(lkey(l)) ? `<span class="mkt ${logMkt.get(lkey(l)).cls}">${logMkt.get(lkey(l)).txt}</span>` : ''} ${vb(l)} ${l.muted ? '<span class="badge vis">ztlumeno</span>' : ''} ${l.tested ? '' : '<span class="badge nt">netestováno</span>'}</div>`).join('') : `<p class="mute">${empty}</p>`;
 }
 
 $('cMkt').addEventListener('change', () => { onlyMkt = $('cMkt').checked; store.set('onlyMkt', onlyMkt); renderAlerts(); });
@@ -1073,7 +1073,7 @@ $('cValid').addEventListener('change', () => { onlyValid = $('cValid').checked; 
 $('logP').addEventListener('change', () => { logP = $('logP').value; store.set('logP', logP); renderAlerts(); });
 $('logS').addEventListener('click', e => { const b = e.target.closest('[data-sd]'); if (b) { logS = b.dataset.sd; store.set('logS', logS); renderAlerts(); } });
 $('logF').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) { logF = b.dataset.h; store.set('logF', logF); renderAlerts(); } });
-$('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, t); } });
+$('log').addEventListener('click', e => { const it = e.target.closest('[data-o]'); if (it) { const [c, s, t] = it.dataset.o.split('|'); window.openPair(c, s, it.classList.contains('al-it') ? null : t); } });
 document.querySelectorAll('.scanTf').forEach(c => c.addEventListener('change', () => { S.scanTfs = [...document.querySelectorAll('.scanTf:checked')].map(x => x.value); store.set('scanTfs', S.scanTfs); saveWatch(); }));
 $('cAutoAl').addEventListener('change', () => { S.autoAlarm = $('cAutoAl').checked; store.set('autoAlarm', S.autoAlarm); saveWatch(); });
 $('cSb').addEventListener('change', () => { S.sb = $('cSb').checked; store.set('sb', S.sb); saveWatch(); });

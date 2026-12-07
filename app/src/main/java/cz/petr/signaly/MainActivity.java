@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
     private void openFrom(Intent i) {
         if (i.hasExtra("view")) { web.evaluateJavascript("window.openAlerts && openAlerts()", null); return; }
         String js = "window.openPair && openPair(" + JSONObject.quote(i.getStringExtra("cat")) + "," + JSONObject.quote(i.getStringExtra("sym"))
-                + "," + JSONObject.quote(i.getStringExtra("tf")) + ")";
+                + ")"; // alarm: timeframe grafu zůstává
         web.evaluateJavascript(js, null);
     }
 
