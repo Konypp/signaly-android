@@ -405,6 +405,15 @@ function setData(a) {
     if (!x) continue;
     pl(x.epx ?? x.entry, '#ffb400', res.open ? 'vstup' : 'limit'); pl(x.stop, '#f0475a', 'stop'); pl(x.target, '#1fbf75', 'cíl');
   }
+  // Donchian: vstup a posuvný výstup (pevný cíl nemá)
+  if (S.layers.sig) for (const side of ['long', 'short']) {
+    if (side === 'short' && !showShorts()) continue;
+    if (!(side === 'long' ? a.don.long : a.don.short)) continue;
+    const e = [...a.don.events].reverse().find(x => x.side === side && x.kind === 'entry'); if (!e) continue;
+    const k20 = a.k.slice(-20), ex = side === 'long' ? Math.min(...k20.map(x => x.l)) : Math.max(...k20.map(x => x.h));
+    pl(e.price, '#e6e9ee', 'Donchian vstup');
+    priceLines.push(candles.createPriceLine({ price: ex, color: '#f0475a', title: 'výstup (posuvný)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+  }
   if (S.layers.sig && sb && (S.tf === '60' || S.tf === '720')) {
     if (sb.open) { pl(sb.open.epx, '#c58cff', 'SB vstup'); pl(sb.open.stop, '#f0475a', 'SB stop'); pl(sb.open.target, '#1fbf75', 'SB cíl'); }
     else if (sb.active) { pl(sb.active.sweep.low, '#c58cff', 'sweep low'); if (sb.active.ref) pl(sb.active.ref.p, '#c58cff', 'BOS nad'); }
@@ -565,7 +574,7 @@ function mktEval(side, entry, stop, target, px, cat) {
   const plan = Math.abs(entry - stop), ran = (L ? px - entry : entry - px) / plan;
   const cls = ran <= 0.25 ? 'up' : ran <= 0.5 ? 'wt' : 'dn';
   const verdict = ran <= 0.25 ? 'vstup za market dává smysl' : ran <= 0.5 ? 'cena už ujela, menší pozice' : 'cena moc ujela, raději nevstupovat';
-  return { cls, short: ran <= 0.25 ? 'market OK' : ran <= 0.5 ? 'ujelo' : 'moc ujelo', txt: `Za market ${fmt(px)} (${wTxt}): stop ${num(riskPct, 2)} % daleko, cena ujela ${num(Math.max(0, ran) * 100, 0)} % plánovaného rizika. ${verdict[0].toUpperCase() + verdict.slice(1)}.` };
+  return { cls, short: ran <= 0.25 ? 'market OK' : ran <= 0.5 ? 'ujelo' : 'moc ujelo', txt: `Za market ${fmt(px)} (${wTxt}): stop ${num(riskPct, 2)} % daleko, cena ujela ${num(Math.max(0, ran) * 100, 0)} % plánovaného rizika. ${verdict[0].toUpperCase() + verdict.slice(1)}. Pevný cíl není, výstup se posouvá (teď ${fmt(stop)}).` };
 }
 const mktP = e => e ? `<p class="mkt ${e.cls}">${e.txt}</p>` : '';
 const hist = (r, n) => `<span class="${r >= 0 ? 'up' : 'dn'}">${num(r * 100, 0)} %</span> za ${n} obchodů`;
@@ -577,8 +586,11 @@ function donCard(a, side) {
   const ev = [...a.don.events].reverse().find(e => e.side === side);
   const spot = S.sel.cat === 'spot';
   const body = inPos
-    ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>` + mktP(mktEval(side, ev.price, Lg ? lo20 : hi20, null, a.last.c, S.sel.cat))
-    : `<div class="state">Mimo trh, čekat</div><p>${Lg ? (spot ? 'Koupit' : 'Long') : 'Short'}, až se svíčka zavře ${Lg ? 'nad' : 'pod'} <b>${fmt(Lg ? hi55 : lo55)}</b> (${pct(Lg ? hi55 : lo55, last)} od ceny). Stop/výstup: close ${Lg ? 'pod' : 'nad'} 20svíčkovým ${Lg ? 'minimem' : 'maximem'}.</p>`;
+    ? `<div class="state ${Lg ? 'up' : 'dn'}">V pozici ${Lg ? 'LONG' : 'SHORT'} od ${dstr(k[ev.i].t)} (vstup ${fmt(ev.price)}, ${Lg ? pct(last, ev.price) : pct(ev.price, last)})</div><p>${Lg ? (spot ? 'Prodat' : 'Zavřít long') : 'Zavřít short'}, až se svíčka zavře ${Lg ? 'pod' : 'nad'} <b>${fmt(Lg ? lo20 : hi20)}</b>.</p>`
+      + (() => { const ex = Lg ? lo20 : hi20, lock = (Lg ? ex - ev.price : ev.price - ex) / ev.price * 100;
+          return `<p class="small"><b>Cíl:</b> pevný cíl Donchian nemá. Zisk se nechává běžet a výstup se posouvá za cenou (${Lg ? 'nejnižší low' : 'nejvyšší high'} posledních 20 svíček, teď ${fmt(ex)}). ${lock >= 0 ? `Při výstupu teď by zůstalo zamčeno <b class="up">+${num(lock, 1)} %</b>.` : `Výstup je zatím ${num(-lock, 1)} % pod vstupem (ztráta, pokud se trend otočí).`} V backtestu dělal většinu zisku malý počet dlouhých trendů.</p>`; })()
+      + mktP(mktEval(side, ev.price, Lg ? lo20 : hi20, null, a.last.c, S.sel.cat))
+    : `<div class="state">Mimo trh, čekat</div><p>${Lg ? (spot ? 'Koupit' : 'Long') : 'Short'}, až se svíčka zavře ${Lg ? 'nad' : 'pod'} <b>${fmt(Lg ? hi55 : lo55)}</b> (${pct(Lg ? hi55 : lo55, last)} od ceny). Stop/výstup: close ${Lg ? 'pod' : 'nad'} 20svíčkovým ${Lg ? 'minimem' : 'maximem'}. Pevný cíl není, výstup se posouvá za cenou.</p>`;
   return `<div class="card"><h3>${hzTag(hzOf(S.tf))} Donchian 55/20 ${Lg ? 'long' : 'short'} · ${TF_NAME[S.tf]} ${Lg ? '<span class="badge bt">backtestováno</span>' : '<span class="badge nt">netestováno</span>'}</h3>${body}
     ${Lg ? `<p class="small">${BT.don}</p>` : ''}<p class="small">Na tomto páru a rámci od ${dstr(k[0].t)}: ${hist(st.don.r, st.don.n)}.</p></div>`;
 }
